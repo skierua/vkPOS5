@@ -38,6 +38,7 @@ ApplicationWindow {
             setRateOnline: (v) => { rateLoader.isRESTConnected = !!v; },
             setTaxAction: (v) => { bindTaxAction.enabled = !!v; },
             setFooter: (v) => { footerLeftLabel.text = v; },
+            pingREST: pingRESTTimer,
             pingTAX: pingTAXTimer,
             // menu: naviMenu_dynamic,
             // menuInstantiator: naviMenuInstantiator,
@@ -129,10 +130,11 @@ ApplicationWindow {
                         { isSeparator: true },  // ✂️ роздільник
                         winDcmsAction,
                         winBalanceAction,
+                        actionArticle,
+                        actionPrice,
                         winClientAction,
                         winRateAction,
                         // winArticleAction,
-                        actionArticle,
                         { isSeparator: true },  // ✂️ роздільник
                         winCashWizardAction,
                         actionSetting,
@@ -660,6 +662,24 @@ ApplicationWindow {
     }
 
     Timer {
+        id: pingRESTTimer
+        interval: 40 * 60 * 1000 // 40 minutes
+        repeat: true
+        running: false
+
+        onTriggered: {
+            console.log("#4y6e Main.qml pingRESTTimer/onTriggered ")
+            JS.handlePingREST((status, errstr, footer) => {
+                rateLoader.isRESTConnected = status;
+                footerLeftLabel.text = footer;
+                if (!status){
+                    logView.warn("REST error: " + errstr);
+                }
+            });
+        }
+    }
+
+    Timer {
         id: pingTAXTimer
         interval: 30 * 60 * 1000 // 30 minutes
         repeat: true
@@ -825,11 +845,18 @@ ApplicationWindow {
                     if (id === 'taxConnChanged') {
                         if (!!param){
                            bindTaxAction.enabled = true;
+                            pingTAXTimer.restart();
                            logView.info("Встановлено зʼєднання з ДПІ")
                        } else {
                            bindTaxAction.enabled = false;
+                            pingTAXTimer.stop();
                            logView.warn("Втрачено зʼєднання з ДПІ")
                        }
+                    } else if (id === 'restConnChanged') {
+                        const isRESTConnected = Boolean(param)
+                        if (rateLoader) rateLoader.isRESTConnected = isRESTConnected;
+                        if (isRESTConnected) pingRESTTimer.restart();
+                        logView.info(isRESTConnected ? "REST зʼєднання встановлено" : "REST зʼєднання втрачено");
                     } else if (id === 'info') {
                         logView.info(`[Settings] ${param ?? "Unknown info"}`)
                     } else if (id === 'warning') {
@@ -855,6 +882,7 @@ ApplicationWindow {
 
     Action {
         id: actionArticle
+        property int allowed: 1
         text: qsTr("Каталог товарів")
         onTriggered: {
             closeChildWindow()
@@ -891,6 +919,45 @@ ApplicationWindow {
 
             } else {
                 logView.error("Помилка завантаження Article.qml:" + component.errorString(), 0 );
+            }
+
+
+        }
+    }
+
+    Action {
+        id: actionPrice
+        property int allowed: 1
+        text: qsTr("Ціни товарів")
+        onTriggered: {
+            closeChildWindow()
+
+            for (let i =0; i < compContainer.count; ++i ) {
+                if (compContainer.contentChildren[i].codeid === "price") {
+                    compContainer.currentIndex = i
+                    return
+                }
+            }
+            const component = Qt.createComponent("Price.qml");
+            if (component.status === Component.Ready) {
+                const newObj = component.createObject(compContainer, { dbDriver: Db,  prnDriver: Prn })
+                newObj.vkEvent.connect( (id, param) => {
+                    if (id === 'info') {
+                        logView.info(`${param ?? "Unknown info"}`)
+                    } else if (id === 'warning') {
+                        logView.warn(`${param ?? "Unknown warning"}`)
+                    } else if (id === 'error') {
+                        logView.error(`${param ?? "Unknown error"}`)
+                    } else if (id === 'titleChanged') {
+                        headerTitle.text = param;
+                    } else {
+                        logView.warn("[Price] Bad event", 1)
+                    }
+                })
+                compContainer.currentIndex = compContainer.count - 1;
+
+            } else {
+                logView.error("Помилка завантаження Price.qml:" + component.errorString(), 0 );
             }
 
 

@@ -3,73 +3,110 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 import "js/article.js" as JS;
-import "js/common.js" as Lib;
+// import "js/common.js" as Lib;
 
 Item {
     id: root
     width: 1200
     height: 700
-    // title: qsTr("📦 Ієрархічний Довідник Артикулів")
-    property string title: "📦 Каталог товарів"
+    property string title: "Каталог товарів"
     property string codeid: "article"
-    // modality: Qt.WindowModal
+    property int folderCount: 0
+    property int atclCount: 0
 
     property var dbDriver: null
     onDbDriverChanged: {
-        root.isProcessing = true;
-        JS.preload(dbDriver, foldersModel)
-        .catch( (msg) => vkEvent('error',msg) )
-        .finally(() => root.isProcessing = false );
+        loadData();
     }
     property bool isProcessing: false
-    property string currentFolderId: "" // Поточна вибрана папка ("" - корінь)
-        onCurrentFolderIdChanged: {
-            root.isProcessing = true;
-            // articlesView.currentIndex = -1;
-            JS.refreshArticlesList(dbDriver, articlesModel, currentFolderId)
-            .catch( (msg) => vkEvent('error',msg) )
-            .finally(() => root.isProcessing = false )
-        }
 
     // Об'єкт для редагування, ініціалізований за структурою dummyItem
     property var editingItem: null
+        onEditingItemChanged: {
+            if (!editingItem) {
+                folderPathView.model = [];
+                // root.currentFolderId = "";
+                return;
+            }
+            const pathList = (editingItem.pathid + (editingItem.folder ? editingItem.id : '')).split("/").filter(Boolean);
+            folderPathView.model = pathList;
+            // console.log("#2676 Article.qml", folderPathView.model[folderPathView.model.length - 1], JSON.stringify(editingItem))
+
+            txtChar.text = editingItem.itemchar;
+            txtName.text = editingItem.itemname;
+            txtNote.text = editingItem.itemnote;
+            scanView.model = !editingItem.scancode ? [] : editingItem.scancode.split(',')
+            edUnit.unitId = editingItem.unitid ?? "";
+            txtTaxChar.text = editingItem.taxchar ?? "";
+            txtTaxPrc.text = editingItem.taxprc ?? "";
+            txtUktzed.text = editingItem.uktzed ?? "";
+            edParent.pid = editingItem.pid
+            // edParent.text = JS.getItem(editingItem.pid, true).itemchar
+        }
 
     // Список дій контекстного меню
     property list<Action> vkContextActions: [
         addNewAction,
         addNewCopyAction,
+        addNewFolderAction,
     ]
 
     signal vkEvent(string id, var param)
 
     function textForMenu() { return root.title; }
 
-    // Component.onCompleted: preLoad();
+    function loadData(){
+        if (!root.dbDriver) return;
+        root.isProcessing = true;
+
+        JS.load(dbDriver)
+        .then(() => {
+            const viewData = JS.filterData(testModel);
+            root.folderCount = viewData.folderCount
+            root.atclCount = viewData.atclCount
+          })
+        .catch( (msg) => {
+                   vkEvent('error', msg)
+               })
+        .finally(() => root.isProcessing = false );
+
+    }
 
     Action {
         id: addNewAction
-        // enabled: !editingItem
+        enabled: folderPathView.model.length    //!!editingItem
         text: "+ Новий артикул"
         onTriggered: {
-            root.editingItem = JS.newArticle(currentFolderId);
+            root.editingItem = JS.newArticle(folderPathView.model[folderPathView.model.length - 1]);
         }
     }
 
     Action {
         id: addNewCopyAction
-        enabled: !!editingItem && !editingItem.folder
+        enabled: folderPathView.model.length/*!!editingItem*/ && !editingItem.folder
         text: "+ Копіювати в новий артикул"
         onTriggered: {
             const dummy = Object.assign({}, editingItem);
-            root.editingItem = JS.newArticle(currentFolderId, dummy);
+            root.editingItem = JS.newArticle(folderPathView.model[folderPathView.model.length - 1], dummy);
         }
     }
+
     Action {
         id: addNewFolderAction
-        // enabled: !editingItem
+        enabled: folderPathView.model.length    //!!editingItem
         text: "+ Новий каталог"
         onTriggered: {
-            root.editingItem = JS.newFolder(currentFolderId);
+            root.editingItem = JS.newFolder(folderPathView.model[folderPathView.model.length - 1]);
+        }
+    }
+
+    Action {
+        id: foldersPopupAction
+        text: "📦 каталог"
+        onTriggered: {
+            // console.info("II:#552t Article.qml", JSON.stringify(list));
+            selectPopup.jsdata = JS.foldersPopupList('proxy', true);
+            selectPopup.open();
         }
     }
 
@@ -94,36 +131,6 @@ Item {
     }
 
     Component {
-        id: folderViewDlg
-        FocusScope {
-            id: rootFolderDlg
-            required property string name
-            required property int deep
-            required property int index
-
-            width: rootFolderDlg.ListView.view ? rootFolderDlg.ListView.view.width : 400
-            height: 28 // Фіксована висота для усунення Binding loop
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    if (rootFolderDlg.ListView.view) {
-                        rootFolderDlg.ListView.view.currentIndex = index;
-                    }
-                }
-            }
-            Item {
-                anchors.fill: parent
-                clip: true
-                Label{
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "  ".repeat(deep) + "📁 " + name
-                }
-            }
-        }
-    }
-
-    Component {
         id: highlightComponent
 
         Rectangle {
@@ -136,7 +143,7 @@ Item {
 
             Behavior on y {
                 SpringAnimation {
-                    spring: 3
+                    spring: 2
                     damping: 0.3
                 }
             }
@@ -154,6 +161,13 @@ Item {
             required property string id
             required property string scancode
             required property string unitchar
+            required property int deep
+            // readonly property string folderStr: {
+            //     if (!folder) return '       '
+            //     const fObj = JS.getItem(id, true);
+            //     if (fObj) return fObj.expanded ? '+ 📁 ' : '- 📁 '
+            //     return '       ';
+            // }
 
             width: rootAtclDlg.ListView.view ? rootAtclDlg.ListView.view.width : 400
             height: 40
@@ -178,21 +192,20 @@ Item {
                     if (!folder) return;
                     // rootAtclDlg.ListView.view.currentIndex = -1;
                     // console.info("II:#w6e5 Article.qml START onDoubleClicked", root.isProcessing)
-                    if (!!rootAtclDlg.ListView.view.setCrntFolderId
-                            && typeof rootAtclDlg.ListView.view.setCrntFolderId === 'function') {
-                        rootAtclDlg.ListView.view.setCrntFolderId(id)
-                    }
                 }
             }
 
             Item {
                 id: container
-                anchors{fill: parent; margins: 5}
+                anchors{fill: parent; margins: 5; leftMargin: deep * (!folder ? 12 : 10)}
                 ColumnLayout {
                     Layout.fillWidth: true
+                    // anchors{leftMargin: deep * 50}
                     spacing: 2
+                    // Label { text: rootAtclDlg.folderStr +  itemchar; /*font.bold: true;*/ elide: Text.ElideRight }
+                    // Label { text: rootAtclDlg.folderStr +  `[${id}] Штрихкод: ${scancode || '—'} | Од: ${unitchar}`; font.pixelSize: 11; color: "#666" }
                     Label { text: (!folder ? '' : '📁 ') +  itemchar; /*font.bold: true;*/ elide: Text.ElideRight }
-                    Label { text: `[${id}] Штрихкод: ${scancode || '—'} | Од: ${unitchar}`; font.pixelSize: 11; color: "#666" }
+                    Label { text: (!folder ? '' : '    ') +  `[${id}] Штрихкод: ${scancode || '—'} | Од: ${unitchar}`; font.pixelSize: 11; color: "#666" }
                 }
             }
         }
@@ -201,440 +214,520 @@ Item {
     // ----------------------------------------------------
     // СТРУКТУРА ЕКРАНУ (Layout)
     // ----------------------------------------------------
-    ListModel { id: foldersModel }
-    ListModel { id: articlesModel }
-    ListModel { id: comboFoldersModel }
 
-    RowLayout {
+    ListModel { id: testModel }
+
+    ColumnLayout{
         anchors.fill: parent
-        anchors.margins: 10
-        spacing: 10
-
-        // ЛІВА ПАНЕЛЬ: Дерево/Список папок
-        ColumnLayout {
-            Layout.preferredWidth: 250
-            Layout.maximumWidth: 300
-            // Layout.implicitWidth: 250
-            // Layout.maximumWidth: 250
-            Layout.fillHeight: true
-
-            Label { text: qsTr("🗂️ Категорії:"); font.bold: true }
-
-            Frame {
-                Layout.fillWidth: true; Layout.fillHeight: true
-                ListView {
-                    id: foldersView
-                    anchors.fill: parent
-                    model: foldersModel
-                    clip: true
-                    delegate: folderViewDlg
- /*                   delegate: ItemDelegate {
-                        readonly property string deepVal: "  ".repeat(model.deep || 0)
-                        width: foldersView.width
-                        highlighted: root.currentFolderId === model.id
-                        text: deepVal + "📁 " + model.name
-                        onClicked: {
-                            foldersView.currentIndex = index
-                            root.currentFolderId = model.id;
-                            root.editingItem = null; // закриваємо редагування при зміні папки
-                        }
-                    } */
-
-                    highlight: folderViewHighlight
-                    highlightFollowsCurrentItem: false
-                    focus: true
-                    onCurrentIndexChanged: {
-                        if (currentIndex < 0){
-                            root.currentFolderId = ''
-                        } else {
-                            root.currentFolderId = model.get(currentIndex).id;
-                        }
-                        root.editingItem = null; // закриваємо редагування при зміні папки
-                    }
-                }
-            }
-        }
-
-        // ЦЕНТРАЛЬНА ПАНЕЛЬ: Список товарів у вибраній папці
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-
-            Label {
-                readonly property var folderObj: JS.getProductPathInfo(root.currentFolderId)
-                text: qsTr("📦 ") + folderObj.pathname
-                // font.bold: true
-                color: "#4CAF50"
-            }
-
-            Frame {
-                Layout.fillWidth: true; Layout.fillHeight: true
-                background: Rectangle { border.color: "#ccc" }
-
-                ListView {
-                    id: articlesView
-                    anchors.fill: parent
-                    model: articlesModel
-                    clip: true
-
-                    highlight: highlightComponent
-                    highlightFollowsCurrentItem: false
-                    // focus: true
-
-                    delegate: atclViewDlg
-/*                    delegate: ItemDelegate {
-                        width: articlesView.width
-                        height: 40
-                        // highlighted: root.editingItem && root.editingItem.id === model.id
-
-                        contentItem: RowLayout {
-                            anchors.fill: parent
-                            anchors.margins: 5
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Label { text: (!model.folder ? '' : '📁 ') +  model.itemchar;  elide: Text.ElideRight }
-                                Label { text: `[${model.id}] Штрихкод: ${model.scancode || '—'} | Од: ${model.unitchar}`; font.pixelSize: 11; color: "#666" }
-                            }
-                            // Label { text: parseInt(model.qty).toFixed(model.unitprec) + " " + model.unitchar; font.bold: true; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
-                        }
-                        Timer {
-                            id: clickTimer
-                            interval: Qt.styleHints.mouseDoubleClickInterval
-                            onTriggered: {
-                                // This runs ONLY after the double-click window expires safely
-                                // console.log("Single click action for item:", index);
-                                articlesView.currentIndex = index; // Handle selection here safely
-                                const pathInfo = JS.getProductPathInfo(model.pid);
-                                root.editingItem = Object.assign({}, model, {pathid: pathInfo.pathid, pathname: pathInfo.pathname})
-                                // console.info("II:#w6e5 Article.qml START onClicked", Lib.safeStringify(editingItem))
-                            }
-                        }
-                        onClicked: {
-                            // console.info("II:#w6e5 Article.qml START onClicked")
-                            clickTimer.restart();
-
-                            // Заповнюємо інтерфейс форми
-                            txtChar.text = model.itemchar;
-                            txtName.text = model.itemname;
-                            txtNote.text = model.itemnote;
-                            scanView.model = !model.scancode ? [] : model.scancode.split(',')
-                            edUnit.unitId = model.unitid;
-                            edParent.pid = model.pid
-                            txtTaxChar.text = model.taxchar;
-                            txtTaxPrc.text = model.taxprc;
-                            txtUktzed.text = model.uktzed;
-                        }
-                        onDoubleClicked: {
-                            clickTimer.stop();
-                            if (!model.folder) return;
-                            editingItem = null;
-                            // console.info("II:#w6e5 Article.qml START onDoubleClicked", root.isProcessing)
-                            root.currentFolderId = model.id;
-                        }
-                    } */
-
-                    ScrollIndicator.vertical: ScrollIndicator { }
-
-                    onCurrentIndexChanged: {
-                        if (currentIndex < 0) {
-                            root.editingItem = null;
-                            return;
-                        }
-
-                        const crnt = model.get(currentIndex);
-                        const pathInfo = JS.getProductPathInfo(crnt.pid);
-                        txtChar.text = crnt.itemchar;
-                        txtName.text = crnt.itemname;
-                        txtNote.text = crnt.itemnote;
-                        scanView.model = !crnt.scancode ? [] : crnt.scancode.split(',')
-                        edUnit.unitId = crnt.unitid;
-                        edParent.pid = crnt.pid
-                        txtTaxChar.text = crnt.taxchar;
-                        txtTaxPrc.text = crnt.taxprc;
-                        txtUktzed.text = crnt.uktzed;
-                        root.editingItem = Object.assign({}, crnt, {pathid: pathInfo.pathid, pathname: pathInfo.pathname})
-                    }
-
-                    onCountChanged: articlesView.currentIndex = -1;
-
-
-                    function setCrntFolderId(id){
-                        root.currentFolderId = id;
-                    }
-                }
-            }
-        }
-
-        // ПРАВА ПАНЕЛЬ: Велика форма редагування за структурою dummyItem
-        ScrollView {
-            id: editItemGroup
-            Layout.preferredWidth: 460  //380
-            Layout.fillHeight: true
-            clip: true
-            visible: root.editingItem !== null
-            contentWidth: availableWidth
-            contentHeight: layoutColumn.implicitHeight + 20 // +20 для нижнього відступу
-
-            // Фон можна задати напряму через background, щоб не плодити зайві Rectangle
-            background: Rectangle {
-                color: "#f3f4f6"
-            }
+            anchors.margins: 10
+            spacing: 10
 
             ColumnLayout {
-                id: layoutColumn
-                width: editItemGroup.availableWidth - 16
-                anchors{ horizontalCenter: parent.horizontalCenter;}
-                spacing: 10
+                Layout.fillWidth: true
+                Layout.fillHeight: true
 
-                Label {
-                    text: root.editingItem ? `📝 Редагування ID: ${root.editingItem.id}` : ""
-                    font.bold: true; font.pixelSize: 15; color: "#2196F3"
-                }
-
-                Label {
-                    text: root.editingItem ? `📍 Шлях: ${root.editingItem.pathname}` : ""
-                    font.pixelSize: 11; color: "#777"; wrapMode: Text.Wrap; Layout.fillWidth: true
-                }
-
-                Rectangle {
+                Row {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: layoutMainColumn.implicitHeight + 32
-                    color: "#ffffff"
-                    radius: 12
-                    border.color: "#e5e7eb"
-                    border.width: 1
-                    ColumnLayout {
-                        id: layoutMainColumn
-                        anchors{fill: parent; margins: 8}
-                        spacing: 8
-                        Label{ text: "Основні параметри"; font{bold:false; pixelSize:16 } }
-                        UITextField{
-                            id: txtChar;
-                            Layout.fillWidth: true;
-                            title: "Артикул / Коротка назва:"
-                        }
-                        UITextField{
-                            id: txtName;
-                            Layout.fillWidth: true;
-                            title: "Повна назва артикулу:"
-                        }
-                        UITextField{
-                            id: txtNote;
-                            Layout.fillWidth: true;
-                            title: "Опис / Примітка внутрішня:"
-                        }
-                        ColumnLayout{
-                            Label{text:"Штрихкод :"; font.pixelSize: 11; font.bold: true; color: "#6b7280"}
-                            RowLayout {
-                                Layout.fillWidth: true
-                                // Layout.preferredHeight: 44
-                                Layout.alignment: Qt.AlignVCenter
-                                spacing: 6
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 6
 
-                                UIBtn{
-                                    // id:
-                                    Layout.preferredHeight: 24
-                                    Layout.preferredWidth: 24
-                                    palette: "green"
-                                    text: "+";
-                                    onClicked: scancodePopup.open();
+                    UIBtn {
+                        action: foldersPopupAction
+                        // font.bold: true
+                    }
+
+                    Repeater {
+                        id: folderPathView
+                        model: []
+
+                         Rectangle {
+                            required property string modelData
+                            required property int index
+                             MouseArea{
+                                 anchors.fill: parent
+                                 onClicked: {
+                                     // console.log("#5r4 Article.qml", index, modelData)
+                                     articlesView.currentIndex = JS.findModelIndex(testModel, modelData);
+                                 }
+                             }
+
+                            // Автоматично вираховуємо ширину залежно від довжини тексту всередині
+                            width: folderPathLabel.implicitWidth + 12
+                            height: 20
+                            radius: 4
+                            anchors.verticalCenter: parent.verticalCenter
+
+                            // М'який фон залежно від знаку (плюс/мінус/нуль)
+                            color: "#e3f2fd"
+                            border.color: "#bbdefb"
+                            border.width: 1
+
+                            Label {
+                                id: folderPathLabel
+                                readonly property var folderObj: JS.getItem(modelData, true)
+                                anchors.centerIn: parent
+                                font.pixelSize: 12
+                                font.bold: true
+                                font.family: "monospace" // Числа однакової ширини виглядають акуратніше
+
+                                // Контрастний глибокий колір тексту
+                                color: "#1565c0"
+                                text: folderObj?.itemchar ?? ""
+                            }
+                        }
+                    }
+                }
+
+                Frame {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    background: Rectangle { border.color: "#ccc" }
+
+                    ListView {
+                        id: articlesView
+                        anchors.fill: parent
+                        model: testModel
+                        clip: true
+
+                        highlight: highlightComponent
+                        highlightFollowsCurrentItem: true
+                        // focus: true
+
+                        delegate: atclViewDlg
+
+                        ScrollIndicator.vertical: ScrollIndicator { }
+
+                        onCurrentIndexChanged: {
+                            if (currentIndex < 0) {
+                                root.editingItem = null;
+                                return;
+                            }
+                            const crnt = model.get(currentIndex);
+                            // const itemObj = JS.getItem(crnt.id, crnt.folder);
+                            // root.editingItem = itemObj;
+
+
+                            // root.currentFolderId = crnt.folder ? crnt.id : crnt.pid;
+                            // console.log(`#35f Article.qml index=[${articlesView.currentIndex}] [${crnt.id}] [${root.currentFolderId}]`)
+
+                            const folderObj = JS.getItem(crnt.pid, true);
+                            root.editingItem = Object.assign({}, crnt, {pathid: folderObj?.pathid ?? "", pathname: folderObj?.pathname ?? ""})
+                            // console.log("#35f Article.qml", crnt.id, crnt.folder, JSON.stringify(editingItem))
+                        }
+
+                        onCountChanged: {
+                            articlesView.currentIndex = -1;
+                        }
+
+
+                /*        function setCrntFolderId(id){
+                            console.log("#7ey Article.qml", id)
+                            // root.currentFolderId = id;
+                            for (let i =0; i < model.count; ++i){
+                                if (model.get(i).id === id) {
+                                    currentIndex = i;
+                                    break;
                                 }
+                            }
 
-                                ListView {
-                                    id: scanView
-                                    Layout.preferredHeight: 24
+                            // folderPathView.model.push(String(id));
+                        } */
+                    }
+                }
+            }
+
+            // ПРАВА ПАНЕЛЬ: Велика форма редагування за структурою dummyItem
+            ScrollView {
+                id: editItemGroup
+                Layout.preferredWidth: 460  //380
+                Layout.fillHeight: true
+                clip: true
+                visible: root.editingItem !== null
+                contentWidth: availableWidth
+                contentHeight: layoutColumn.implicitHeight + 20 // +20 для нижнього відступу
+
+                // Фон можна задати напряму через background, щоб не плодити зайві Rectangle
+                background: Rectangle {
+                    color: "#f3f4f6"
+                }
+
+                ColumnLayout {
+                    id: layoutColumn
+                    width: editItemGroup.availableWidth - 16
+                    anchors{ horizontalCenter: parent.horizontalCenter;}
+                    spacing: 10
+
+                    Label {
+                        text: root.editingItem ? `📝 Редагування ID: ${root.editingItem.id}` : ""
+                        font.bold: true; font.pixelSize: 15; color: "#2196F3"
+                    }
+
+                    Label {
+                        text: root.editingItem ? `📍 Шлях: ${root.editingItem.pathname}` : ""
+                        font.pixelSize: 11; color: "#777"; wrapMode: Text.Wrap; Layout.fillWidth: true
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: layoutMainColumn.implicitHeight + 32
+                        color: "#ffffff"
+                        radius: 12
+                        border.color: "#e5e7eb"
+                        border.width: 1
+                        ColumnLayout {
+                            id: layoutMainColumn
+                            anchors{fill: parent; margins: 8}
+                            spacing: 8
+                            Label{ text: "Основні параметри"; font{bold:false; pixelSize:16 } }
+                            UITextField{
+                                id: txtChar;
+                                Layout.fillWidth: true;
+                                title: "Артикул / Коротка назва:"
+                            }
+                            UITextField{
+                                id: txtName;
+                                Layout.fillWidth: true;
+                                title: "Повна назва артикулу:"
+                            }
+                            UITextField{
+                                id: txtNote;
+                                Layout.fillWidth: true;
+                                title: "Опис / Примітка внутрішня:"
+                            }
+                            ColumnLayout{
+                                Label{text:"Штрихкод :"; font.pixelSize: 11; font.bold: true; color: "#6b7280"}
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    orientation: ListView.Horizontal
-                                    spacing: 4
-                                    model: []
-                                    delegate: Rectangle {
-                                        required property string modelData
-                                        required property int index
+                                    // Layout.preferredHeight: 44
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 6
 
-                                        width: scanLabel.implicitWidth + 12
-                                        height: scanLabel.implicitHeight + 12
-                                        radius: 4
-                                        // anchors.verticalCenter: parent.verticalCenter
-                                        color: "#f5f5f5"
-                                        border.color: "#e0e0e0"
-                                        border.width: 1
+                                    UIBtn{
+                                        // id:
+                                        Layout.preferredHeight: 24
+                                        Layout.preferredWidth: 24
+                                        palette: "green"
+                                        text: "+";
+                                        onClicked: scancodePopup.open();
+                                    }
 
-                                        Label {
-                                            id: scanLabel
-                                            anchors.centerIn: parent
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            font.family: "monospace" // Числа однакової ширини виглядають акуратніше
+                                    ListView {
+                                        id: scanView
+                                        Layout.preferredHeight: 24
+                                        Layout.fillWidth: true
+                                        orientation: ListView.Horizontal
+                                        spacing: 4
+                                        model: []
+                                        delegate: Rectangle {
+                                            required property string modelData
+                                            required property int index
 
-                                            color: "#616161"
-                                            text: modelData //`${modelData.amnt > 0 ? "+" : ""}${Number(modelData.amnt || 0).toLocaleString(Qt.locale(), 'f', 0)} ${modelData.itemchar}`
-                                        }
-                                        MouseArea{
-                                            anchors.fill: parent
-                                            onClicked: {
-                                                // console.info("II:#09o Article.qml", index);
-                                                scancodePopup.idx = index;
-                                                scancodePopup.open();
+                                            width: scanLabel.implicitWidth + 12
+                                            height: scanLabel.implicitHeight + 12
+                                            radius: 4
+                                            // anchors.verticalCenter: parent.verticalCenter
+                                            color: "#f5f5f5"
+                                            border.color: "#e0e0e0"
+                                            border.width: 1
+
+                                            Label {
+                                                id: scanLabel
+                                                anchors.centerIn: parent
+                                                font.pixelSize: 12
+                                                font.bold: true
+                                                font.family: "monospace" // Числа однакової ширини виглядають акуратніше
+
+                                                color: "#616161"
+                                                text: modelData //`${modelData.amnt > 0 ? "+" : ""}${Number(modelData.amnt || 0).toLocaleString(Qt.locale(), 'f', 0)} ${modelData.itemchar}`
+                                            }
+                                            MouseArea{
+                                                anchors.fill: parent
+                                                onClicked: {
+                                                    // console.info("II:#09o Article.qml", index);
+                                                    scancodePopup.idx = index;
+                                                    scancodePopup.open();
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        RowLayout{
-                            Layout.fillWidth: true
-                            spacing: 8
-                            ColumnLayout {
+                            RowLayout{
                                 Layout.fillWidth: true
-                                Label{ text: "Одиниці виміру"; }
-                                UIBtn{
-                                    id:edUnit
+                                spacing: 8
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 44
-                                    property string unitId: ''  // editingItem?.unitid || ''
-                                    readonly property var unitObj: JS.getUnit(unitId)
-                                    toolTip: "Одиниця виміру"
-                                    text: `[${unitObj.id}] / ${unitObj.uchar} / ${unitObj.uname}`
-                                    onClicked: {
-                                        selectPopup.jsdata = JS.unitPopupList();
-                                        selectPopup.open();
+                                    Label{ text: "Одиниці виміру"; }
+                                    UIBtn{
+                                        id:edUnit
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 44
+                                        property string unitId: ''  // editingItem?.unitid || ''
+                                        readonly property var unitObj: JS.getUnit(unitId)
+                                        toolTip: "Одиниця виміру"
+                                        text: `[${unitObj.id}] / ${unitObj.uchar} / ${unitObj.uname}`
+                                        onClicked: {
+                                            selectPopup.jsdata = JS.unitPopupList();
+                                            selectPopup.open();
+                                        }
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: "📁 Поточне розташування:"; } //font.bold: true; font.pixelSize: 11
+                                    UIBtn{
+                                        id:edParent
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 44
+                                        property string pid: '' //editingItem?.pid || ''
+                                        readonly property var folderObj: {
+                                            const f = JS.getItem(pid, true);
+                                            // console.log("#772 Article.qml ", edParent.pid, JSON.stringify(f))
+                                            return JS.getItem(pid, true);
+                                        }
+                                        toolTip: "Каталог розміщення"
+                                        text: folderObj?.itemchar ?? "N/A"
+                                        onClicked: {
+                                            selectPopup.jsdata = JS.foldersPopupList('path');
+                                            selectPopup.open();
+                                        }
                                     }
                                 }
                             }
-                            ColumnLayout {
+
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: layoutTAXColumn.implicitHeight + 32
+                        color: "#ffffff"
+                        radius: 12
+                        border.color: "#e5e7eb"
+                        border.width: 1
+                        ColumnLayout {
+                            id: layoutTAXColumn
+                            anchors{fill: parent; margins: 8}
+                            spacing: 8
+                            Label{ text: "Податковий та державний облік"; font{bold:false; pixelSize:16 } }
+                            RowLayout {
                                 Layout.fillWidth: true
-                                Label { text: "📁 Поточне розташування:"; } //font.bold: true; font.pixelSize: 11
-                                UIBtn{
-                                    id:edParent
+                                spacing: 8
+                                UITextField{
+                                    id: txtTaxChar;
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 44
-                                    property string pid: '' //editingItem?.pid || ''
-                                    readonly property var folderObj: JS.getProductPathInfo(pid)
-                                    toolTip: "Каталог розміщення"
-                                    text: folderObj.name
-                                    onClicked: {
-                                        selectPopup.jsdata = JS.pathPopupList();
-                                        selectPopup.open();
-                                    }
+                                    title: "Група ПДВ:"
+                                }
+                                UITextField{
+                                    id: txtTaxPrc;
+                                    Layout.fillWidth: true
+                                    title: "Ставка ПДВ (%):"
+                                }
+                                UITextField{
+                                    id: txtUktzed;
+                                    Layout.fillWidth: true
+                                    title: "Код УКТЗЕД:"
                                 }
                             }
                         }
-
                     }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: layoutTAXColumn.implicitHeight + 32
-                    color: "#ffffff"
-                    radius: 12
-                    border.color: "#e5e7eb"
-                    border.width: 1
-                    ColumnLayout {
-                        id: layoutTAXColumn
-                        anchors{fill: parent; margins: 8}
-                        spacing: 8
-                        Label{ text: "Податковий та державний облік"; font{bold:false; pixelSize:16 } }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-                            UITextField{
-                                id: txtTaxChar;
-                                Layout.fillWidth: true
-                                title: "Група ПДВ:"
-                            }
-                            UITextField{
-                                id: txtTaxPrc;
-                                Layout.fillWidth: true
-                                title: "Ставка ПДВ (%):"
-                            }
-                            UITextField{
-                                id: txtUktzed;
-                                Layout.fillWidth: true
-                                title: "Код УКТЗЕД:"
-                            }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 10; anchors.margins: 8;
+                        UIBtn{
+                            Layout.preferredHeight: 44
+                            Layout.fillWidth: true;
+                            // palette: enabled ? "pink" : ""
+                            text: "Скасувати";
+                            onClicked: articlesView.currentIndex = -1;  //root.editingItem = null
                         }
-                    }
-                }
-                // GroupBox {
-                //     title: "Одиниці виміру та Примітки"
-                //     Layout.fillWidth: true
-                    // ColumnLayout {
-                    //     Layout.fillWidth: true
-                    //     // anchors.fill: parent;
-                    //     spacing: 8
+                        UIBtn {
+                            Layout.fillWidth: true;
+                            Layout.preferredHeight: 44
+                            highlighted: true;
+                            palette: enabled ? "blue" : ""
+                            text: "💾 Зберегти";
+                            onClicked: {
+                                const uiBridge = {
+                                    id: editingItem.id,
+                                    itemmask: 4,
+                                    folder: Number(editingItem.folder ?? 0),
+                                    scancode: scanView.model.join(','),
+                                };
+                                if (!editingItem.id || txtChar.text !== String(editingItem.itemchar || '')) uiBridge.itemchar = txtChar.text.trim();
+                                if (!editingItem.id || txtName.text !== String(editingItem.itemname || '')) uiBridge.itemname = txtName.text.trim();
+                                if (!editingItem.id || txtNote.text !== String(editingItem.itemnote || '')) uiBridge.itemnote = txtNote.text.trim();
+                                if (!editingItem.id || edUnit.unitId !== String(editingItem.unitid || '')) uiBridge.defunit = edUnit.unitId;
+                                if (!editingItem.id || edParent.pid !== String(editingItem.pid || '')) uiBridge.parentid = edParent.pid;
+                                if (!editingItem.id || txtUktzed.text !== String(editingItem.uktzed || '')) uiBridge.uktzed = txtUktzed.text.trim();
+                                if (!editingItem.id || txtTaxChar.text !== String(editingItem.taxchar || '')) uiBridge.taxchar = txtTaxChar.text.trim();
+                                if (!editingItem.id || txtTaxPrc.text !== String(editingItem.taxprc || '')) uiBridge.taxprc = txtTaxPrc.text.trim();
 
-                    // }
-                // }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 10; anchors.margins: 8;
-                    UIBtn{
-                        Layout.preferredHeight: 44
-                        Layout.fillWidth: true;
-                        // palette: enabled ? "pink" : ""
-                        text: "Скасувати";
-                        onClicked: articlesView.currentIndex = -1;  //root.editingItem = null
-                    }
-                    UIBtn {
-                        Layout.fillWidth: true;
-                        Layout.preferredHeight: 44
-                        highlighted: true;
-                        palette: enabled ? "blue" : ""
-                        text: "💾 Зберегти";
-                        onClicked: {
-                            const uiBridge = {
-                                id: editingItem.id,
-                                itemmask: 4,
-                                scancode: scanView.model.join(','),
-                            };
-                            if (!editingItem.id || txtChar.text !== String(editingItem.itemchar || '')) uiBridge.itemchar = txtChar.text.trim();
-                            if (!editingItem.id || txtName.text !== String(editingItem.itemname || '')) uiBridge.itemname = txtName.text.trim();
-                            if (!editingItem.id || txtNote.text !== String(editingItem.itemnote || '')) uiBridge.itemnote = txtNote.text.trim();
-                            if (!editingItem.id || edUnit.unitId !== String(editingItem.unitid || '')) uiBridge.defunit = edUnit.unitId;
-                            if (!editingItem.id || edParent.pid !== String(editingItem.pid || '')) uiBridge.parentid = edParent.pid;
-                            if (!editingItem.id || txtUktzed.text !== String(editingItem.uktzed || '')) uiBridge.uktzed = txtUktzed.text.trim();
-                            if (!editingItem.id || txtTaxChar.text !== String(editingItem.taxchar || '')) uiBridge.taxchar = txtTaxChar.text.trim();
-                            if (!editingItem.id || txtTaxPrc.text !== String(editingItem.taxprc || '')) uiBridge.taxprc = txtTaxPrc.text.trim();
-
-                            if (!!editingItem.id) {
-                                root.isProcessing = true;
-                                JS.updItem(root.dbDriver, uiBridge)
-                                    .then((itemId) => {
-                                        vkEvent('info',`#${itemId} успішно оновлено`)
-                                        root.editingItem = null;
-                                        articlesView.currentIndex = -1;
-                                        return JS.refreshArticlesList(root.dbDriver, articlesModel, currentFolderId);
-                                    })
+                                let targetId = editingItem.id;
+                                if (!!editingItem.id) {
+                                    root.isProcessing = true;
+                                    JS.updItem(root.dbDriver, uiBridge)
+                                        .then((itemId) => {
+                                            vkEvent('info',`#${itemId} успішно оновлено`)
+                                            root.editingItem = null;
+                                            articlesView.currentIndex = -1;
+                                            return JS.load(dbDriver)
+                                        })
+                                    .then(() => {
+                                        const viewData = JS.filterData(testModel);
+                                        root.folderCount = viewData.folderCount
+                                        root.atclCount = viewData.atclCount
+                                        articlesView.currentIndex = JS.findModelIndex(testModel, targetId);
+                                      })
+                                        .catch( (msg) => vkEvent('error',msg) )
+                                        .finally(() => root.isProcessing = false );
+                                } else {
+                                    root.isProcessing = true;
+                                    JS.insItem(root.dbDriver, uiBridge)
+                                        .then((itemId) => {
+                                                  targetId = itemId;
+                                            vkEvent('info',`#${itemId} успішно додано`)
+                                            root.editingItem = null;
+                                            // articlesView.currentIndex = -1;
+                                            return JS.load(dbDriver)
+                                           })
+                                    .then(() => {
+                                        const viewData = JS.filterData(testModel);
+                                        root.folderCount = viewData.folderCount
+                                        root.atclCount = viewData.atclCount
+                                        articlesView.currentIndex = JS.findModelIndex(testModel, targetId);
+                                      })
                                     .catch( (msg) => vkEvent('error',msg) )
                                     .finally(() => root.isProcessing = false );
-                            } else {
-                                root.isProcessing = true;
-                                JS.insItem(root.dbDriver, uiBridge)
-                                    .then((itemId) => {
-                                        vkEvent('info',`#${itemId} успішно додано`)
-                                        root.editingItem = null;
-                                        // articlesView.currentIndex = -1;
-                                        return JS.refreshArticlesList(root.dbDriver, articlesModel, currentFolderId);
-                                    })
-                                .catch( (msg) => vkEvent('error',msg) )
-                                .finally(() => root.isProcessing = false );
-                            }
+                                }
 
+                            }
+                        }
+
+                    }
+                    Item { height: 20 } // Відступ знизу
+                }
+            }
+        }
+
+        Rectangle { // footer
+            Layout.fillWidth: true
+            Layout.preferredHeight: footerLayout.implicitHeight + 4
+            color: "#f8f9fa"
+
+            RowLayout {
+                id: footerLayout
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                spacing: 10
+
+                // Пошуковий фільтр
+                UIFindEdit {
+                    id: vfilterEdit
+                    expanded: true
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 32
+                    placeholderText: "🔍 Фільтр чеків..."
+                    onAccepted: {
+                        const viewData = JS.filterData(testModel, text.trim());
+                        root.folderCount = viewData.folderCount
+                        root.atclCount = viewData.atclCount
+                        // rootItem.countPage = (JS && JS.PAGE_CAPACITY > 0)
+                        //     ? Math.max(1, Math.ceil(JS.PROXY_ROW.length / JS.PAGE_CAPACITY))
+                        //     : 1;
+                        // vcrntEdit.text = "1";
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                RowLayout {
+                    spacing: 12
+
+                    Label {
+                        text: qsTr("Всього:")
+                        font.pixelSize: 12
+                        font.bold: true
+                        color: "#6b7280"
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    // Бейдж для каталогів
+                    Rectangle {
+                        height: 26
+                        implicitWidth: foldersBadgeLayout.implicitWidth + 16
+                        radius: 6
+                        color: "#ffffff"
+                        border.color: "#d1d5db"
+                        border.width: 1
+
+                        RowLayout {
+                            id: foldersBadgeLayout
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Label {
+                                text: "📁"
+                                font.pixelSize: 12
+                            }
+                            Label {
+                                text: qsTr("Каталогів:")
+                                font.pixelSize: 12
+                                color: "#4b5563"
+                            }
+                            Label {
+                                text: Number(root.folderCount || 0).toLocaleString(Qt.locale(), 'f', 0)
+                                font.pixelSize: 12
+                                font.bold: true
+                                color: "#111827"
+                            }
                         }
                     }
 
+                    // Бейдж для товарів
+                    Rectangle {
+                        height: 26
+                        implicitWidth: itemsBadgeLayout.implicitWidth + 16
+                        radius: 6
+                        color: "#eff6ff"
+                        border.color: "#bfdbfe"
+                        border.width: 1
+
+                        RowLayout {
+                            id: itemsBadgeLayout
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Label {
+                                text: "📦"
+                                font.pixelSize: 12
+                            }
+                            Label {
+                                text: qsTr("Товарів:")
+                                font.pixelSize: 12
+                                color: "#1e40af"
+                            }
+                            Label {
+                                text: Number(root.atclCount || 0).toLocaleString(Qt.locale(), 'f', 0)
+                                font.pixelSize: 12
+                                font.bold: true
+                                color: "#1d4ed8"
+                            }
+                        }
+                    }
                 }
-                Item { height: 20 } // Відступ знизу
             }
         }
     }
+
     // Блокувальник інтерфейсу під час транзакцій
     Rectangle {
         anchors.fill: parent; color: "#60ffffff"; visible: root.isProcessing
         BusyIndicator { anchors.centerIn: parent; running: root.isProcessing }
-    MouseArea { anchors.fill: parent }
+        MouseArea { anchors.fill: parent }
     }
     // Системний логер для повідомлень про ПДВ чи успішні інсерти
 /*    ColumnLayout {
@@ -662,6 +755,9 @@ Item {
                 edUnit.unitId = id;
             } else if (code === "path") {
                 edParent.pid = id
+            } else if (code === "proxy") {
+                articlesView.currentIndex = JS.findModelIndex(testModel, id);
+                // articlesView.setCrntFolderId(id);
             } else {
                 vkEvent('warn', "[Article] selectPopup bad code, nothing to do")
             }
@@ -696,7 +792,7 @@ Item {
 
         modal: true
         dim: true
-        closePolicy:  Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
             color: "#ffffff"

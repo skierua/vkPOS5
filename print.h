@@ -38,11 +38,17 @@ public:
         // Q_INVOKABLE QString old_savePdf(const QString &base64Data, const QString &fileName = "report/lastTAXcheck.pdf");
 
     Q_INVOKABLE void setTerm(const QString &v) { m_termCode = v; }
+    Q_INVOKABLE void setName(const QString &v) { m_termName = v; }
     Q_INVOKABLE void setAddress(const QString & v) { m_termAddress = v; }
     Q_INVOKABLE void setUser(const QString & v) { m_termUser = v; }
     Q_INVOKABLE void setMode(int v);
     // Q_INVOKABLE void setCheck(const QString & v) { m_check = v; }
     Q_INVOKABLE void setPrinterName(const QString &v) { m_checkPrinter = v; } // Додано сетер для зміни принтера з налаштувань QML
+
+    // Q_INVOKABLE int printPriceTags(const QVariantList &printQueue);
+
+    Q_INVOKABLE void printStandardPriceTags(const QVariantList &items, int pt = 0);
+    Q_INVOKABLE bool printPriceTags(const QVariantList &printQueue);
 
 signals:
     void vkEvent(QString eventId, QVariant eventParam);
@@ -52,6 +58,7 @@ private:
     QString m_lastError;
 
     QString m_termCode{"TEST"};
+    QString m_termName{"TEST"};
 
     QString m_termAddress{""};
 
@@ -70,6 +77,7 @@ private:
     const QString m_checkSubPath{"report/lastcheck.pdf"};
     const QString m_orderSubPath{"report/order.pdf"};
     const QString m_TAXcheckSubPath{"report/lastTAXcheck.pdf"};
+    const QString m_standartPriceSubPath{"report/priceTag_standart.pdf"};
 
     // Головна функція рендеру (макетування) чека
     int paintCheck(const QVariantMap &bind, int mode = 1, int copy = 0);

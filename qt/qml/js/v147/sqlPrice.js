@@ -1,12 +1,15 @@
 .pragma library
 
+// price.js
 const RATE_STMT = `
     SELECT
         id,
         item,
         prbidask,
         qtty AS qty,
-        price
+        price,
+        pricetime,
+        prtype
     FROM price
 `;
 

@@ -1,9 +1,33 @@
 #include "print.h"
 #include <QDir>
-#include <QPrinter>
 #include <QPainter>
-#include <QStandardPaths>
+#include <QPrinter>
 #include <QProcess>
+#include <QStandardPaths>
+
+#include <QPdfWriter>
+#include <QPageSize>
+#include <QFont>
+// #include <QVariantList>
+// #include <QVariantMap>
+// #include <QFile>
+#include <QDate>
+#include <QDir>
+#include <QFileInfo>
+#include <QFont>
+#include <QLocale>
+#include <QPainter>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPdfWriter>
+#include <QPen>
+#include <QPixmap>
+#include <QRectF>
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtMath>
+#include <QtGlobal>
 
 
 Print::Print(QObject *parent)
@@ -482,6 +506,300 @@ bool Print::printPosPdf(const QByteArray &pdfData) const {
     // QFile::remove(finalImgPath);
     bool success = true;
     return success;
+}
+
+// currently developing
+
+void Print::printStandardPriceTags(const QVariantList &items, int pt)
+{
+    Q_UNUSED(pt) // Standard tag (pt == 0) reference implementation
+
+    QString outputFilePath = getAbsoluteReportPath(m_standartPriceSubPath);
+    const QFileInfo outInfo(outputFilePath);
+    if (!outInfo.dir().exists()) {
+        QDir().mkpath(outInfo.dir().absolutePath());
+    }
+
+    QPdfWriter writer(outputFilePath);
+    writer.setPageSize(QPageSize(QPageSize::A4));
+    writer.setPageOrientation(QPageLayout::Portrait);
+    // Use margins in points (1 pt = 1/72 inch); QPainter on QPdfWriter works in device pixels/points
+    writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Point);
+    writer.setResolution(72);
+
+    QPainter painter;
+    if (!painter.begin(&writer)) {
+        qWarning("Failed to open PDF file for writing: %s", qPrintable(outputFilePath));
+        return;
+    }
+
+    // Layout configuration: strictly 3 price tags per row on A4
+    constexpr int cols = 3;
+    const qreal colGap = 1.5;
+    const qreal rowGap = 1.5;
+
+    // Usable drawing area in painter logical units
+    const QRectF pageRect = painter.viewport();
+    const qreal usableWidth = pageRect.width();
+    const qreal usableHeight = pageRect.height();
+
+    const qreal tagWidth = (usableWidth - colGap * (cols - 1)) / cols;
+
+    // Optimize row count from page height while keeping a comfortable tag height (e.g., ~105 units min)
+    constexpr qreal minComfortableTagHeight = 105.0;
+    int rowsPerPage = static_cast<int>((usableHeight + rowGap) / (minComfortableTagHeight + rowGap));
+    rowsPerPage = qBound(1, rowsPerPage, 12); // sensible lower/upper guard
+
+    const qreal tagHeight = (usableHeight - rowGap * (rowsPerPage - 1)) / rowsPerPage;
+    const int tagsPerPage = cols * rowsPerPage;
+
+    QPen borderPen(Qt::black);
+    borderPen.setWidthF(1.2);
+    painter.setPen(borderPen);
+
+    const QPixmap logoPixmap(QStringLiteral("icon/logo.svg"));
+    const QString dateStr = QDate::currentDate().toString(Qt::ISODate);
+    // const QLocale locale;
+
+    int placedOnPage = 0;
+    bool hasAnyTag = false;
+
+    for (const QVariant &entryVar : items) {
+        const QVariantMap item = entryVar.toMap();
+        const int copies = item.value(QStringLiteral("printCount"), 0).toInt();
+        if (copies <= 0) {
+            continue;
+        }
+
+        const QString articleName = item.value(QStringLiteral("name")).toString();
+        const QString articleId = item.value(QStringLiteral("articleId")).toString();
+        // const double priceVal = 0; //item.value(QStringLiteral("price"), 0.0).toDouble();
+        const double unitQty = item.value(QStringLiteral("unitQty"), 1.0).toDouble();
+        const QString unitChar = item.value(QStringLiteral("unitName")).toString();
+
+        // Split price cleanly into major and 2-digit minor parts
+        // const qint64 totalMinor = qRound64(priceVal * 100.0);
+        // const bool isNeg = totalMinor < 0;
+        // const qint64 absMinor = qAbs(totalMinor);
+        // const qint64 majorNum = absMinor / 100;
+        // const int minorNum = static_cast<int>(absMinor % 100);
+
+        // const QString majorStr = (isNeg ? QStringLiteral("-") : QString())
+        //                          + locale.toString(majorNum);
+        // const QString minorStr = QString::number(minorNum).rightJustified(2, QLatin1Char('0'));
+
+        const QString majorStr = item.value(QStringLiteral("major")).toString();
+        const QString minorStr = item.value(QStringLiteral("minor")).toString();
+
+        const QString qtyPrefix = qFuzzyCompare(unitQty, 1.0)
+                                      ? QString()
+                                      : QLocale().toString(unitQty);
+        const QString unitLabel = QStringLiteral("грн/%1%2").arg(qtyPrefix, unitChar);
+
+        for (int c = 0; c < copies; ++c) {
+            if (hasAnyTag && (placedOnPage % tagsPerPage == 0)) {
+                writer.newPage();
+                placedOnPage = 0;
+            }
+
+            const int indexInPage = placedOnPage % tagsPerPage;
+            const int row = indexInPage / cols;
+            const int col = indexInPage % cols;
+
+            const qreal xo = pageRect.left() + col * (tagWidth + colGap);
+            const qreal yo = pageRect.top() + row * (tagHeight + rowGap);
+            const QRectF tagRect(xo, yo, tagWidth, tagHeight);
+
+            painter.save();
+            painter.setPen(borderPen);
+            painter.drawRect(tagRect);
+
+            // Header bar
+            const qreal headerHeight = tagHeight * 0.165;
+            const QRectF headerRect(xo, yo, tagWidth, headerHeight);
+            painter.setPen(borderPen);
+            painter.fillRect(headerRect, Qt::lightGray);
+            painter.drawRect(headerRect);
+
+            // if (!logoPixmap.isNull()) {
+            //     const qreal logoSize = qMin(headerHeight - 4.0, tagWidth * 0.10);
+            //     const QRectF logoRect(xo + 4.0, yo + (headerHeight - logoSize) / 2.0,
+            //                           logoSize, logoSize);
+            //     painter.drawPixmap(logoRect, logoPixmap, logoPixmap.rect());
+            // }
+
+            QFont headerFont(QStringLiteral("FreeSerif"));
+            headerFont.setPointSizeF(qMax(8.0, headerHeight * 0.48));
+            headerFont.setBold(true);
+            painter.setFont(headerFont);
+            const qreal termLeft = xo + tagWidth * 0.13;
+            const QRectF termRect(termLeft, yo, tagWidth - (termLeft - xo) - 4.0, headerHeight);
+            painter.drawText(termRect, Qt::AlignVCenter | Qt::AlignLeft, m_termName);
+            // qDebug() << "#87w print.cpp usableHeight tagHeight headerHeight\n" << usableHeight << tagHeight << headerHeight;
+
+            // Article title
+            QFont titleFont(QStringLiteral("FreeSerif"));
+            titleFont.setPointSizeF(qMax(9.0, tagHeight * 0.11));
+            titleFont.setBold(false);
+            painter.setFont(titleFont);
+            const QRectF titleRect(xo + 4.0, yo + headerHeight + 2.0,
+                                   tagWidth - 8.0, tagHeight * 0.30);
+            painter.drawText(titleRect, Qt::AlignTop | Qt::AlignLeft | Qt::TextWordWrap, articleName);
+
+            // Left column: label + unit
+            const qreal priceBandTop = yo + tagHeight * 0.48;
+            const qreal priceBandHeight = tagHeight * 0.36;
+            const qreal leftColWidth = tagWidth * 0.31;
+
+            QFont labelFont(QStringLiteral("FreeSerif"));
+            labelFont.setPointSizeF(qMax(8.5, tagHeight * 0.095));
+            labelFont.setBold(false);
+            painter.setFont(labelFont);
+            painter.drawText(QRectF(xo + 4.0, priceBandTop, leftColWidth, priceBandHeight * 0.45),
+                             Qt::AlignVCenter | Qt::AlignLeft,
+                             QStringLiteral("Ціна"));
+
+            QFont unitFont(QStringLiteral("FreeSerif"));
+            unitFont.setPointSizeF(qMax(7.5, tagHeight * 0.075));
+            painter.setFont(unitFont);
+            painter.drawText(QRectF(xo + 4.0, priceBandTop + priceBandHeight * 0.45,
+                                    leftColWidth, priceBandHeight * 0.55),
+                             Qt::AlignVCenter | Qt::AlignLeft,
+                             unitLabel);
+
+            // Right side: major price + minor decimal
+            const qreal minorColWidth = tagWidth * 0.16;
+            const qreal majorColLeft = xo + leftColWidth + 2.0;
+            const qreal majorColWidth = qMax(20.0, (xo + tagWidth - 4.0 - minorColWidth) - majorColLeft);
+
+            QFont majorFont(QStringLiteral("FreeSerif"));
+            const bool isLargePrice = majorStr.size() > 3;
+            majorFont.setPointSizeF(qMax(14.0, tagHeight * (isLargePrice ? 0.23 : 0.28)));
+            majorFont.setBold(true);
+            painter.setFont(majorFont);
+            painter.drawText(QRectF(majorColLeft, priceBandTop, majorColWidth, priceBandHeight),
+                             Qt::AlignBottom | Qt::AlignRight,
+                             majorStr);
+
+            QFont minorFont(QStringLiteral("FreeSerif"));
+            minorFont.setPointSizeF(qMax(8.0, tagHeight * 0.11));
+            minorFont.setBold(true);
+            painter.setFont(minorFont);
+            painter.drawText(QRectF(majorColLeft + majorColWidth + 2.0, priceBandTop,
+                                    minorColWidth - 2.0, priceBandHeight * 0.55),
+                             Qt::AlignTop | Qt::AlignLeft,
+                             minorStr);
+
+            // Footer: article ID + current date
+            const qreal footerTop = yo + tagHeight * 0.86;
+            const qreal footerHeight = tagHeight * 0.12;
+            QFont footerFont(QStringLiteral("FreeMono"));
+            footerFont.setPointSizeF(qMax(6.5, footerHeight * 0.65));
+            footerFont.setBold(false);
+            painter.setFont(footerFont);
+
+            painter.drawText(QRectF(xo + 4.0, footerTop, tagWidth * 0.50, footerHeight),
+                             Qt::AlignBottom | Qt::AlignLeft,
+                             articleId);
+            painter.drawText(QRectF(xo + tagWidth * 0.45, footerTop, tagWidth * 0.55 - 4.0, footerHeight),
+                             Qt::AlignBottom | Qt::AlignRight,
+                             dateStr);
+
+            painter.restore();
+            ++placedOnPage;
+            hasAnyTag = true;
+        }
+    }
+
+    painter.end();
+}
+
+bool Print::printPriceTags(const QVariantList &printQueue) {
+    qDebug() << "II:#636 print.cpp/printPriceTags " << printQueue;
+    if (printQueue.isEmpty()) return false;
+
+    QString tempPdf = getAbsoluteReportPath("report/price_tags.pdf");
+    // QString tempPdf = QStandardPaths::writableLocation(QStandardPaths::TempLocation) + "/price_tags.pdf";
+
+    QPdfWriter writer(tempPdf);
+    // Розмір етикетки / відрізка стрічки: ширина 58 мм, висота 40 мм (налаштуйте під свою стрічку)
+    writer.setPageSize(QPageSize(QSizeF(58, 40), QPageSize::Millimeter));
+    writer.setPageMargins(QMarginsF(2, 2, 2, 2), QPageLayout::Millimeter);
+    writer.setResolution(203); // Стандартна роздільна здатність термопринтерів Epson TM (203 DPI)
+
+    QPainter painter(&writer);
+    if (!painter.isActive()) return false;
+
+    const int pageW = writer.width();
+    const int pageH = writer.height();
+
+    for (int i = 0; i < printQueue.size(); ++i) {
+        if (i > 0) {
+            writer.newPage(); // Кожен цінник — на новій сторінці (відрізку)
+        }
+
+        const QVariantMap item = printQueue[i].toMap();
+        const QString name     = item.value("atcl").toString();
+        const QString scancode = item.value("scancode").toString();
+        const double price     = item.value("price").toDouble();
+        const double dsc       = item.value("dsc").toDouble();   // Частка (напр., 0.15 = 15%)
+        const double offer     = item.value("offer").toDouble();
+        const bool printDsc    = item.value("printDsc").toBool();
+        const bool printOffer  = item.value("printOffer").toBool();
+
+        // 1. Назва товару (верхня частина, з перенесенням рядків)
+        QFont nameFont("Sans", 9, QFont::Bold);
+        painter.setFont(nameFont);
+        QRect nameRect(0, 0, pageW, pageH * 0.35);
+        painter.drawText(nameRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, name);
+
+        // 2. Розрахунок фінальної ціни для відображення
+        double finalPrice = price;
+        QString badgeText;
+
+        if (printOffer && offer > 0) {
+            finalPrice = offer;
+            badgeText = QStringLiteral("АКЦІЯ");
+        } else if (printDsc && dsc > 0) {
+            finalPrice = price * (1.0 - dsc);
+            badgeText = QStringLiteral("ЗНИЖКА -%1%").arg(qRound(dsc * 100));
+        }
+
+        // 3. Плашка акції або стара перекреслена ціна
+        if (!badgeText.isEmpty()) {
+            QFont badgeFont("Sans", 8, QFont::Bold);
+            painter.setFont(badgeFont);
+            QRect badgeRect(0, pageH * 0.36, pageW, pageH * 0.16);
+            painter.drawText(badgeRect, Qt::AlignLeft | Qt::AlignVCenter,
+                             QString("%1 (було %2)").arg(badgeText, QString::number(price, 'f', 2)));
+        }
+
+        // 4. Головна велика ціна по центру
+        QFont priceFont("Sans", 22, QFont::Bold);
+        painter.setFont(priceFont);
+        QRect priceRect(0, pageH * 0.50, pageW, pageH * 0.35);
+        painter.drawText(priceRect, Qt::AlignRight | Qt::AlignVCenter,
+                         QString::number(finalPrice, 'f', 2) + QStringLiteral(" грн"));
+
+        // 5. Штрих-код / артикул у нижньому рядку
+        QFont codeFont("Monospace", 7);
+        painter.setFont(codeFont);
+        QRect codeRect(0, pageH * 0.85, pageW, pageH * 0.15);
+        painter.drawText(codeRect, Qt::AlignLeft | Qt::AlignBottom,
+                         scancode.isEmpty() ? QString("ID: %1").arg(item.value("id").toString()) : scancode);
+    }
+
+    painter.end();
+/*
+    // Відправляємо згенерований PDF на принтер через систему друку Linux (CUPS)
+    QProcess printProcess;
+    printProcess.start("lp", QStringList() << "-o" << "fit-to-page" << tempPdf);
+    bool ok = printProcess.waitForFinished(5000);
+
+    QFile::remove(tempPdf);
+    */
+    bool ok = true;
+    return ok;
 }
 
 /*QString Print::old_savePdf(const QString &base64Data, const QString &fileName){

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(vkPOS5
-    VERSION 3.37
+    VERSION 3.38
     LANGUAGES CXX)
 
 
@@ -52,6 +52,10 @@ set(JS_FILES
     qt/qml/js/main.js
     qt/qml/js/CashDesk.js
     qt/qml/js/common.js
+    qt/qml/js/article.js
+    qt/qml/js/dbAsync.js
+    qt/qml/js/promisePolyfill.js
+    qt/qml/js/price.js
     qt/qml/js/v147/sqlAcnt.js
     qt/qml/js/v147/sqlBalance.js
     qt/qml/js/v147/sqlBind.js
@@ -116,6 +120,7 @@ qt_add_qml_module(appvkPOS5
         qt/qml/DrawerItem.qml
         qt/qml/LogView.qml
         qt/qml/ModelBind.qml
+        qt/qml/Price.qml
         qt/qml/Rate.qml
         qt/qml/Shift.qml
         qt/qml/Stat.qml
@@ -124,9 +129,6 @@ qt_add_qml_module(appvkPOS5
         ${JS_FILES}
     SOURCES
         ${CPP_FILES}
-        QML_FILES qt/qml/js/article.js
-        QML_FILES qt/qml/js/dbAsync.js
-        QML_FILES qt/qml/js/promisePolyfill.js
 )
 
 qt_add_resources(appvkPOS5 "app_res"

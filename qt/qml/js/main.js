@@ -80,6 +80,7 @@ function handleDbNameChanged(db, prn, container, msg, ui){
 
     ui.setModeId(Number(basicConf?.appmode || 3)) // this fires prn mode change
     prn.setTerm(basicConf?.id || "TEST")
+    prn.setName(basicConf?.name || "TEST")
     prn.setUser(shft?.cshrname || "")
     // prn.setCheck(basicConf?.print_dcm || "")
     prn.setPrinterName(basicConf?.pos_printer || "")
@@ -95,6 +96,7 @@ function handleDbNameChanged(db, prn, container, msg, ui){
                 ui?.setFooter?.(` ${String(Conf.TERM || "")}@${String(REST.HOST || "")}`);
                 // ui?.setFooter?.(` ${String(REST.USER || "")}@${String(REST.HOST || "")}`);
                 msg.info("З'єднання з REST сервером успішно встановлено!");
+                ui.pingREST.restart()
             } else {
                 ui?.setFooter?.(`DISCONNECTED ${String(Conf.TERM || "")}@${String(REST.HOST || "")}`);
                 // ui?.setFooter?.(`DISCONNECTED ${String(REST.USER || "")}@${String(REST.HOST || "")}`);
@@ -134,6 +136,17 @@ function handleDbNameChanged(db, prn, container, msg, ui){
 
 function isTAXActive(){
     return TAX.IS_CONNECTED;
+}
+
+function handlePingREST(callback){
+    REST.connect((err, errstr) => {
+        // if (!err)  REST.save(db);
+        const status = !err;
+        const footer = !err ? `${String(Conf.TERM || "")}@${String(REST.HOST || "")}`
+                         : `DISCONNECTED ${String(Conf.TERM || "")}@${String(REST.HOST || "")}`
+        callback(status, errstr, footer);
+    });
+
 }
 
 function handlePingTAX(ui){

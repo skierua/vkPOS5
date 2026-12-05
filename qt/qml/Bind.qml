@@ -257,6 +257,9 @@ Item {
             amnt: amnt || root.crntAmnt,
             state: String(root.state || "check"),
         };
+        if (!!forceEdit){
+            bindView.autoFocusNewRow = true;
+        }
         const ok = JS.handleNewDcm(root.dbDriver, bindModel, uiBridge)
         // console.log(`Bind.qml#d7j4 state=${root.state}  uiBridge=${uiBridge.state} ${ok} `)
         // const ok = bindModel.addDcm(root.dbDriver, atclid, acntno, amnt, price)
@@ -270,7 +273,9 @@ Item {
         // const test = Number(rtest.jprice.offer || rtest.jprice.price || rtest.jprice.bsc || 0)
         // console.log(`bind.qml#yq65 price=${test}\n rtest=${JSON.stringify(rtest.jprice)}`)
         if (!!forceEdit){
+            // console.log(`bind.qml#yq65 currentIndex=${bindView.currentIndex}\n autoFocusNewRow=${bindView.autoFocusNewRow}`)
             bindView.currentIndex = 0
+            // bindView.autoFocusNewRow = true;
             bindView.forceActiveFocus()
         } else bindView.currentIndex = -1;
 
@@ -305,6 +310,460 @@ Item {
         vkEvent("clientChanged", root.crntClient)
     }
 
+    Component {
+        id: bindDlg
+
+        FocusScope {
+            id: dlgRoot
+            // Яке поле зараз редагується в цьому рядку: "", "amnt", "price" або "eq"
+            readonly property string test: 'for testing'
+            readonly property bool isAmntEditable: (model.retfor || "") === ""
+            readonly property bool isPriceEditable: model.disTrade && isAmntEditable && model.dpriceType !== 'offer'
+            readonly property bool isEqEditable: model.disTrade && !model.priceDsc
+
+            // Звертаємося до властивостей ListView через вбудований ListView.view контекст
+            width: dlgRoot.ListView.view ? dlgRoot.ListView.view.width : 400;
+            height: 44 // Трохи збільшимо висоту рядка для кращого тач-UX
+
+            property string activeField: ""
+
+            Component.onCompleted: {
+                const view = dlgRoot.ListView.view;
+                // Спрацьовує ТІЛЬКИ один раз при створенні нового рядка, якщо це передбачено сценарієм
+                // console.log("#--0 Bind.qml bindDlg", view.autoFocusNewRow, index)
+                if (view && view.autoFocusNewRow && index === 0) {
+                    view.autoFocusNewRow = false; // Одразу вимикаємо, щоб надалі працювало лише по кліку
+                    view.currentIndex = index;
+
+                    // Використовуємо Qt.callLater, щоб дочекатися завершення анімації/рендерингу нового делегата
+                    Qt.callLater(() => {
+                        if (dlgRoot && fldAmntEdit) {
+                            dlgRoot.activeField = "amnt";
+                            fldAmntEdit.forceActiveFocus();
+                        }
+                    });
+                }
+            }
+            // Якщо користувач перейшов на інший рядок — закриваємо всі поля в поточному
+            Connections {
+                target: dlgRoot.ListView.view
+                function onCurrentIndexChanged() {
+                    if (dlgRoot.ListView.view && dlgRoot.ListView.view.currentIndex !== index) {
+                        dlgRoot.activeField = "";
+                    }
+                }
+            }
+
+            // Єдина безпечна функція збереження для всіх трьох полів
+            function commitField(fieldType, rawText, isEnterPressed) {
+                // console.log("#3e3h Bind.qml", dlgRoot.activeField, fieldType, rawText, isEnterPressed)
+                if (dlgRoot.activeField !== fieldType) return; // Захист від подвійного виклику
+                dlgRoot.activeField = "";
+
+                const view = dlgRoot.ListView.view;
+                const inputVal = Number(rawText.replace(',', '.'));
+
+                if (!isNaN(inputVal) && inputVal > 0 && view && view.model) {
+                    const currentModel = view.model;
+
+                    if (fieldType === "amnt") {
+                        const rndAmnt = Number.isInteger(inputVal) ? inputVal : Math.round(inputVal * 1000) / 1000;
+                        if (typeof currentModel.setProperty === "function") currentModel.setProperty(index, "damnt", rndAmnt);
+                        else model.damnt = rndAmnt;
+                    }
+                    else if (fieldType === "price") {
+                        const minPrice = (model.darticleMask === 2 ? 0.98 : 0.90) * model.dprice;
+                        const maxPrice = (model.darticleMask === 2 ? 1.02 : 1.10) * model.dprice;
+                        if (inputVal < minPrice) vkEvent("warn", "Ціна.Перевищення мінімальної маржі");
+                        if (inputVal > maxPrice) vkEvent("warn", "Ціна.Перевищення максимальної маржі");
+                        model.dprice = inputVal;
+                    }
+                    else if (fieldType === "eq") {
+                        const calculatedAmount = (inputVal * model.dpriceQty) / model.dprice;
+                        if (typeof currentModel.setProperty === "function") currentModel.setProperty(index, "damnt", calculatedAmount);
+                        else model.damnt = calculatedAmount;
+                    }
+
+                    currentModel.setDcmTradeData(index);
+                    // Перезапускаємо рядок ТІЛЬКИ якщо натиснуто Enter, і відкладаємо через Qt.callLater
+                    if (isEnterPressed) {
+                        Qt.callLater(() => {
+                            if (view) view.restart();
+                            if (typeof fldMainInput !== "undefined") fldMainInput.forceActiveFocus();
+                        });
+                    }
+                } else if (isEnterPressed && typeof fldMainInput !== "undefined") {
+                    fldMainInput.forceActiveFocus();
+                }
+            }
+
+
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 6
+                // Гарне підсвічування обраного рядка товару
+                color: dlgRoot.ListView.view && dlgRoot.ListView.view.currentIndex === index ? "#EFF6FF" : ((index % 2 === 0) ? "#FFFFFF" : "#F9FAFB")
+                border.width: 1
+                border.color: dlgRoot.ListView.view && dlgRoot.ListView.view.currentIndex === index ? "#BFDBFE" : "#F3F4F6"
+
+                RowLayout {
+                    id: mainLayout
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    spacing: 6
+                    clip: true
+
+                    // 1. Бейдж помилки (якщо РРО або база повернули err)
+                    Text {
+                        font { pointSize: 18; bold: true }
+                        visible: !!model.err
+                        color: "tomato"
+                        text: "⚠"
+                        Layout.alignment: Qt.AlignVCenter
+
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            ToolTip.delay: 500
+                            ToolTip.timeout: 4000
+                            ToolTip.visible: containsMouse
+                            ToolTip.text: model.err || ""
+                        }
+                    }
+
+                    // 2. Знак операції (+ / -)
+                    Text {
+                        id: fldSgn
+                        Layout.preferredWidth: 20
+                        Layout.fillHeight: true
+                        font.pointSize: 16
+                        font.bold: true
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignHCenter
+                        color: model.dsign < 0 ? "#B22222" : "#000080"   // FireBrick / Navy
+                        // color: model.dsign < 0 ? "#d32f2f" : "#2e7d32"
+                        text: model.dsign < 0 ? '−' : '＋'
+                    }
+
+                    // 3. Блок Назви Товару / Нотатки та супровідних тегів
+                    Item {
+                        id: noteContainer
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 1
+                            clip: true
+                            Layout.alignment: Qt.AlignVCenter
+
+                            Text {
+                                text: model.dnote || "Без назви"
+                                font.pointSize: 11
+                                font.bold: true
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                // readonly property string dtag: (model.dpriceType === 'offer') ? "#АКЦІЯ!" : ((model.dpriceDsc ?? 0) ? "#ЗНИЖКА!" : "")
+                                text: `#${model.darticleId || ""} ${model.disTrade ? "" : ` [${model.dacntNo || ""}/${model.dacntNote || ""}]`} ${model.dnotetag}`
+                                color: (model.dpriceType === 'offer') ? "#e65100" : 'dimgray' // Акція підсвічується помаранчевим
+                                font.pointSize: 9
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: !model.disTrade
+                            onClicked: {
+                                fldNoteEdit.text = model.dnote || "";
+                                fldNoteEdit.visible = true;
+                                fldNoteEdit.forceActiveFocus();
+                            }
+                        }
+
+                        TextField {
+                            id: fldNoteEdit
+                            anchors.fill: parent
+                            visible: false
+                            selectByMouse: true
+                            font.pixelSize: 12
+                            onActiveFocusChanged: if (activeFocus) selectAll(); else visible = false
+                            onAccepted: {
+                                let cleanText = text.replace(/\\/g, "/");
+                                if (dlgRoot.ListView.view && dlgRoot.ListView.view.model) {
+                                    if (typeof dlgRoot.ListView.view.model.setProperty === "function") {
+                                        dlgRoot.ListView.view.model.setProperty(index, "dnote", cleanText);
+                                    } else {
+                                        model.dnote = cleanText; // fallback
+                                    }
+                                    dlgRoot.ListView.view.restart();
+                                }
+                                visible = false;
+                            }
+                        }
+                    }
+
+                    // 4. Блок КІЛЬКОСТІ та ЦІНИ товара
+                    Item {
+                        id: amntPriceContainer
+                        Layout.preferredWidth: 160
+                        Layout.fillHeight: true
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 0
+                            Layout.alignment: Qt.AlignVCenter
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                // Відображення кількості (з урахуванням точності одиниці виміру)
+                                Text {
+                                    id: fldAmnt
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: Number(model.damnt || 0).toLocaleString(Qt.locale(), 'f', model.darticlePrec)
+                                    font.pointSize: 12
+                                    font.bold: true
+                                    color: "#212121"
+                                    elide: Text.ElideLeft
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: dlgRoot.isAmntEditable
+                                        onClicked: {
+                                            if (dlgRoot.ListView.view) {
+                                                dlgRoot.ListView.view.currentIndex = index;
+                                                dlgRoot.activeField = "amnt";
+                                                fldAmntEdit.forceActiveFocus();
+                                            }
+                                        }                                    }
+                                }
+
+                                // Відображення ціни за одиницю
+                                Text {
+                                    id: fldPrice
+
+                                    readonly property int pricePrecision: {
+                                        return model.dprice < 10 ? 4 : (model.dprice < 100 ? 3 : 2)
+                                        // return Math.abs((model.dprice * 100) - Math.round(model.dprice * 100)) > 0.0001 ? 4 : 2;
+                                    }
+                                    Layout.fillWidth: true
+                                    visible: model.disTrade
+                                    font.pointSize: 11
+                                    color: (model.dpriceType === 'offer') ? "#e65100" : "#424242"
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: (model.dprice).toFixed(pricePrecision)
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: dlgRoot.isPriceEditable
+                                        onClicked: {
+                                            if (dlgRoot.ListView.view) {
+                                                dlgRoot.ListView.view.currentIndex = index;
+                                                dlgRoot.activeField = "price";
+                                                fldPriceEdit.forceActiveFocus();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Локальний підрядковий блок для знижок/еквівалентів на рівні позиції
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: model.disTrade
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Layout.topMargin: 2 // Невеличкий відступ від верхнього рядка ціни
+
+                                    // 1. Еквівалент суми в іноземній валюті
+                                    Text {
+                                        id: fldRowEq
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+
+                                        // Безпечно форматуємо число з бази даних
+                                        text: Math.abs((model.moneyEq + model.moneyDsc)/ (model.drate || 1)).toLocaleString(Qt.locale(), 'f', 2)
+                                        font.pointSize: 9
+                                        color: 'dimgray'
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            enabled: dlgRoot.isEqEditable
+                                            onClicked: {
+                                                if (dlgRoot.ListView.view) {
+                                                    dlgRoot.ListView.view.currentIndex = index;
+                                                    dlgRoot.activeField = "eq";
+                                                    fldEqEdit.forceActiveFocus();
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 2. Індивідуальна знижка на позицію товару
+                                    Text {
+                                        id: fldRowDsc
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+
+                                        // Форматування тексту знижки
+                                        text: (model.dpriceDsc || 0) !== 0 ? `${(100 * model.dpriceDsc).toFixed(0)}%` : 'знижка'
+                                        font.pointSize: 9
+                                        // Текст стає блідим, якщо знижка відсутня
+                                        color: (model.moneyDsc ?? 0) !== 0 ? '#d32f2f' : 'lightgray' // Червонуватий відтінок, якщо знижка є
+                                    }
+
+                                    // 3. Нараховані чи списані бонуси на позицію товару
+                                    Text {
+                                        id: fldRowBns
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+
+                                        // Форматування тексту бонусів
+                                        text: (model.dpriceBns ?? 0) !== 0 ? `${(100 * model.dpriceBns).toFixed(0)}%` : 'бонус'
+                                        font.pointSize: 9
+                                        color: (model.moneyBns ?? 0) !== 0 ? '#ff8f00' : 'lightgray' // Теплий золотий колір для бонусів
+                                    }
+                                }
+                            }
+                        }
+
+                        TextField {
+                            id: fldAmntEdit
+                            anchors.fill: parent
+                            // Більше ніяких currentIndex === index та ручних visible = false!
+                            visible: dlgRoot.activeField === "amnt"
+                            selectByMouse: true
+                            horizontalAlignment: Text.AlignHCenter
+                            font.pixelSize: 18
+                            font.bold: true
+                            color: "#1565c0"
+                            focus: true
+
+                            validator: DoubleValidator {
+                                bottom: 0
+                                decimals: model.darticlePrec ?? 2
+                                notation: "StandardNotation"
+                                locale: "en_US"
+                            }
+
+                            onActiveFocusChanged: {
+                                if (activeFocus) {
+                                    text = Number(model.damnt || 0).toFixed(model.darticlePrec ?? 2);
+                                    selectAll();
+                                } else if (dlgRoot.activeField === "amnt") {
+                                    dlgRoot.commitField("amnt", text, false);
+                                }
+                            }
+                            Keys.onReturnPressed: dlgRoot.commitField("amnt", text, true)
+                            Keys.onEnterPressed: dlgRoot.commitField("amnt", text, true)
+                            Keys.onEscapePressed: { dlgRoot.activeField = ""; fldMainInput.forceActiveFocus(); }
+                        }
+
+                        TextField {
+                            id: fldPriceEdit
+                            anchors.fill: parent
+                            visible: dlgRoot.activeField === "price"
+                            selectByMouse: true
+                            font.pixelSize: 15
+                            color: "#212121"
+                            leftPadding: 10
+                            rightPadding: suffix.visible ? 65 : 10
+                            verticalAlignment: TextInput.AlignVCenter
+                            placeholderText: "Ціна, курс ..."
+
+                            validator: DoubleValidator { bottom: 0; notation: "StandardNotation"; locale: "en_US" }
+
+                            onActiveFocusChanged: {
+                                if (activeFocus) {
+                                    text = String(model.dprice || 0);
+                                    selectAll();
+                                } else if (dlgRoot.activeField === "price") {
+                                    dlgRoot.commitField("price", text, false);
+                                }
+                            }
+                            Keys.onReturnPressed: dlgRoot.commitField("price", text, true)
+                            Keys.onEnterPressed: dlgRoot.commitField("price", text, true)
+                            Keys.onEscapePressed: { dlgRoot.activeField = ""; fldMainInput.forceActiveFocus(); }
+
+                            Text {
+                                id: suffix
+                                text: model.dpriceQty !== 1 ? `/${model.dpriceQty}` : ""
+                                visible: text !== ""
+                                anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                font { pixelSize: 12; weight: Font.Medium }
+                                color: "#e65100"
+                            }
+                        }
+
+                        TextField {
+                            id: fldEqEdit
+                            anchors.fill: parent
+                            visible: dlgRoot.activeField === "eq"
+                            selectByMouse: true
+                            horizontalAlignment: Text.AlignHCenter
+                            font.pixelSize: 16
+                            validator: DoubleValidator { bottom: 0; decimals: 2; notation: "StandardNotation"; locale: "en_US" }
+
+                            onActiveFocusChanged: {
+                                if (activeFocus) {
+                                    // Підтягуємо поточну суму рядка при відкритті
+                                    text = Number((model.damnt * model.dprice) / (model.dpriceQty || 1)).toFixed(2);
+                                    selectAll();
+                                } else if (dlgRoot.activeField === "eq") {
+                                    dlgRoot.commitField("eq", text, false);
+                                }
+                            }
+                            Keys.onReturnPressed: dlgRoot.commitField("eq", text, true)
+                            Keys.onEnterPressed: dlgRoot.commitField("eq", text, true)
+                            Keys.onEscapePressed: { dlgRoot.activeField = ""; fldMainInput.forceActiveFocus(); }
+                        }
+                    }
+
+                    ToolButton {
+                        id: btnDeleteRow
+                        Layout.preferredWidth: 32
+                        Layout.preferredHeight: 32
+                        Layout.alignment: Qt.AlignVCenter
+
+                        background: Rectangle {
+                            color: btnDeleteRow.pressed ? "#ffcbd2" : (btnDeleteRow.hovered ? "#ffebee" : "transparent")
+                            radius: 4
+                        }
+
+                        contentItem: Text {
+                            text: "✕"
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: btnDeleteRow.hovered ? "#d32f2f" : "#757575"
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                        onClicked: {
+                            if (dlgRoot.ListView.view && dlgRoot.ListView.view.model){
+                                dlgRoot.ListView.view.model.remove(index);
+                                dlgRoot.ListView.view.restart();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
 
     Component {
@@ -475,14 +934,8 @@ Item {
                                 // Відображення ціни за одиницю
                                 Text {
                                     id: fldPrice
-                                    // readonly property real priceVal: {
-                                    //     const pr = Number(model.jprice?.offer || model.jprice?.price || model.jprice?.bsc || 0);
-                                    //     // console.log(`Bind.qml#7d1 pr=${pr}\n${JSON.stringify(model.jprice)}`)
-                                    //     return pr;
-                                    // }
 
                                     readonly property int pricePrecision: {
-                                        // const vv = Number(model.jprice?.offer || model.jprice?.price || 0);
                                         return model.dprice < 10 ? 4 : (model.dprice < 100 ? 3 : 2)
                                         // return Math.abs((model.dprice * 100) - Math.round(model.dprice * 100)) > 0.0001 ? 4 : 2;
                                     }
@@ -582,7 +1035,6 @@ Item {
                             }
                         }
 
-                        // --- 1. Поле швидкого редагування кількості ---
                         TextField {
                             id: fldAmntEdit
                             anchors.fill: parent
@@ -630,16 +1082,11 @@ Item {
                                     dlgRoot.ListView.view.restart();
                                 }
                                 visible = false;
-                                // if (dlgRoot.isTrade && (Number(model.jprice?.offer || model.jprice?.price || 0) === 0)) {
-                                //     fldPriceEdit.visible = true;
-                                //     fldPriceEdit.forceActiveFocus();
-                                // } else
-                                    fldMainInput.forceActiveFocus(); // Повертаємо фокус на головний сканер
+                                fldMainInput.forceActiveFocus(); // Повертаємо фокус на головний сканер
                             }
                             onAccepted: visible = false
                         }
 
-                        // --- 2. Поле редагування ціни (із суфіксом кратності пакування) ---
                         TextField {
                             id: fldPriceEdit
                             anchors.fill: parent
@@ -666,12 +1113,6 @@ Item {
 
                                 const inputVal = Number(text);
                                 if (inputVal !== 0 && dlgRoot.ListView.view && dlgRoot.ListView.view.model) {
-                                    // Оновлюємо внутрішні фінансові об'єкти
-                                    // let priceObj = model.jprice;
-                                    // priceObj.price = inputVal;
-                                    // if (!priceObj.qty) priceObj.qty = fldPriceEdit.pqty;
-
-                                    // model.jprice = priceObj; // Перезаписуємо об'єкт для тригеру оновлення QML
                                     const minPrice = (model.darticleMask === 2 ? 0.98 : 0.90) * model.dprice;
                                     const maxPrice = (model.darticleMask === 2 ? 1.02 : 1.10) * model.dprice;
                                     if ( inputVal < minPrice ) vkEvent("warn", "Ціна.Перевищення мінімальної маржі");
@@ -702,7 +1143,6 @@ Item {
                             }
                         }
 
-                        // --- 3. Поле зворотного розрахунку кількості через валютну суму ---
                         TextField {
                             id: fldEqEdit
                             anchors.fill: parent
@@ -723,14 +1163,8 @@ Item {
                                 const inputVal = Number(text);
                                 if (inputVal !== 0 && dlgRoot.ListView.view && dlgRoot.ListView.view.model) {
                                     const currentModel = dlgRoot.ListView.view.model;
-
-                                    // Формула зворотного перерахунку кількості на основі фінансової суми
-                                    // const priceEach = Number(model.jprice?.offer || model.jprice?.price || 1);
-                                    // const packQty = Number(model.jprice?.qty || 1);
-                                    // const calculatedAmount = (inputVal * packQty) / priceEach;
                                     const calculatedAmount = (inputVal * model.dpriceQty) / model.dprice;
 
-                                    // Безпечний запис нової кількості в модель
                                     if (typeof currentModel.setProperty === "function") {
                                         currentModel.setProperty(index, "damnt", calculatedAmount);
                                     } else {
@@ -747,7 +1181,6 @@ Item {
                         }
                     }
 
-                    // 5. Кнопка швидкого видалення позиції з чека
                     ToolButton {
                         id: btnDeleteRow
                         Layout.preferredWidth: 32
@@ -791,7 +1224,7 @@ Item {
             // anchors{leftMargin: 16; rightMargin: 16;}
             spacing: 16
 
-            // 1. Кнопка управління знаком кількості (+ / -)
+            // Кнопка управління знаком кількості (+ / -)
             UIBtn{
                 // id: btnAmnt
                 Layout.preferredWidth: 48
@@ -898,7 +1331,7 @@ Item {
                 }
             }
 
-            // 3. Блок вибору та скидання рахунків (Рахунок / Бонуси)
+            // Блок вибору та скидання рахунків (Рахунок / Бонуси)
             RowLayout {
                 Layout.fillHeight: true
                 spacing: 6
@@ -933,12 +1366,13 @@ Item {
 
             ListView{
                 id: bindView
+                property bool autoFocusNewRow: false
                 anchors.fill: parent
                 spacing: 2
                 // model: ListModel{ }
                 model: ModelBind{}
 
-                delegate: dlg0
+                delegate: bindDlg   //dlg0
 
                 function restart(){
                     currentIndex = -1;

@@ -20,6 +20,7 @@ Window {
                 && dcmViewRootWindow.dbDriver !== null)
             loadAction.trigger();
     }
+    property bool isProcessing: false
     property var dbFilter                 // DataBase filter
     onDbFilterChanged:
         if (dcmViewRootWindow.dbDriver !== undefined
@@ -66,37 +67,59 @@ Window {
             property var filter: null   //{"code":"", "val":""}
             icon.source: "qrc:/icon/reload.svg"
             onTriggered: {
-                // const tm = new Date();
-                // const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);    // startOfMonth
-                // const startOfYear = new Date(now.getFullYear(), 0, 1);                  // startOfYear
-                // // Two weeks ago (14 days)
-                // const twoWeeksAgo = new Date(now);
-                // twoWeeksAgo.setDate(now.getDate() - 14);
-
-                // // Two months ago
-                // const twoMonthsAgo = new Date(now);
-                // twoMonthsAgo.setMonth(now.getMonth() - 2);
-
-                // // One year ago
-                // const oneYearAgo = new Date(now);
-
-                // oneYearAgo.setFullYear(now.getFullYear() - 1);
-
-                const ui = {
-                    dbFilter: loadAction.filter,
-                    dbFrom: findInterval.currentValue ?? "",
-                    dcmType: vw.dcmTypeFlt,
-                    setPages: (v) => { dcmViewRootWindow.countPage = Number(v || 1);},
-                    setBinds: (v) => { dcmViewRootWindow.countBind = Number(v || 0);},
-                }
+                const tm = new Date();
+                const cmbFilterVal = findInterval.currentValue ?? "";
+                let dateStart = "";
+                if (cmbFilterVal === "last2Week" ){
+                    tm.setDate(tm.getDate() - 14);
+                    dateStart = tm.toISOString().split('T')[0];
+                } else if (cmbFilterVal === "last1Month" ){
+                    // const last1Month = new Date(tm);
+                    tm.setMonth(tm.getMonth() - 1);
+                    dateStart = tm.toISOString().split('T')[0];
+                } else if (cmbFilterVal === "last3Month" ){
+                    // const last3Month = new Date(tm);
+                    tm.setMonth(tm.getMonth() - 3);
+                    dateStart = tm.toISOString().split('T')[0];
+                } else if (cmbFilterVal === "last1Year" ){
+                    const last1Year = new Date(tm);
+                    tm.setFullYear(tm.getFullYear() - 1);
+                    dateStart = tm.toISOString().split('T')[0];
+                } else if (cmbFilterVal === "startOfMonth" ) {
+                    const som = new Date(tm.getFullYear(), tm.getMonth(), 1);
+                    dateStart = som.toISOString().split('T')[0];
+                } else if (cmbFilterVal === "startOfYear" ) {
+                    const soy = new Date(tm.getFullYear(), 0, 1);
+                    dateStart = soy.toISOString().split('T')[0];
+                } else if (cmbFilterVal === "all" )  dateStart = "1970-01-01";
+                // const ui = {
+                //     dbFilter: loadAction.filter,
+                //     dbFrom: findInterval.currentValue ?? "",
+                //     dcmType: vw.dcmTypeFlt,
+                //     setPages: (v) => { dcmViewRootWindow.countPage = Number(v || 1);},
+                //     setBinds: (v) => { dcmViewRootWindow.countBind = Number(v || 0);},
+                // }
                 vfilterEdit.text = "";
                 // console.info(`II: DcmView.qml/loadAction dbDriver=${dbDriver}`)
                 if (dcmViewRootWindow.dbDriver !== undefined && dcmViewRootWindow.dbDriver !== null) {
-                    // JS.load(dcmViewRootWindow.dbDriver,
-                    //         // {start: findInterval.model.get(findInterval.currentIndex).val ?? "", code: 'acntno', val: '3500'}
-                    //         {start: "2026-10-20", code: 'acntno', val: '3500'}
-                    //         );
-                    JS.load_2(dcmViewRootWindow.dbDriver, vw.model, ui)
+                    // JS.load_2(dcmViewRootWindow.dbDriver, vw.model, ui)
+                    dcmViewRootWindow.isProcessing = true;
+                    JS.load(dcmViewRootWindow.dbDriver, dateStart, loadAction.filter
+                            // {start: findInterval.model.get(findInterval.currentIndex).val ?? "", code: 'acntno', val: '3500'}
+                            // {start: dateStart, code: 'acntno', val: '3500'}
+                            )
+                    .then(() => {
+                        const uiBridge = {
+                          // filter: vfilterEdit.text.trim(),
+                          dcmType: vw.dcmTypeFlt,
+                          setPages: (v) => { dcmViewRootWindow.countPage = Number(v || 1);},
+                          setBinds: (v) => { dcmViewRootWindow.countBind = Number(v || 0);},
+                        }
+                        JS.filterData(vw.model, uiBridge);
+
+                                                  })
+                    .catch( (msg) => logView.error(msg) )
+                    .finally(() => dcmViewRootWindow.isProcessing = false )
                 } else {
                     // console.warn("Драйвер бази даних відсутній")
                     logView.error("Драйвер бази даних відсутній");
@@ -258,7 +281,6 @@ Window {
         FocusScope {
             id: rootDlg
 
-            // Переконуємося, що розміри чітко відповідають ListView вікна
             width: rootDlg.ListView.view ? rootDlg.ListView.view.width : 400
             height: 36 // Фіксована висота для усунення Binding loop
 
@@ -288,7 +310,7 @@ Window {
                     anchors.rightMargin: 12
                     spacing: 6
 
-                    // 1. Індикатор знаку операції (Прихід / Розхід)
+                    // Індикатор знаку операції (Прихід / Розхід)
                     Label {
                         Layout.preferredWidth: 16
                         horizontalAlignment: Text.AlignHCenter
@@ -300,7 +322,7 @@ Window {
                         text: Number(model.amount || 0) > 0 ? "＋" : "−"
                     }
 
-                    // 2. Колонка НАЗВИ ТОВАРУ / Нотатки та коду операції
+                    // Колонка НАЗВИ ТОВАРУ / Нотатки та коду операції
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
@@ -322,31 +344,9 @@ Window {
                             color: "dimgray"
                         }
 
-                /*        RowLayout {
-                            spacing: 6
-                            Label {
-                                text: "ID: " + String(model.dcmid || "")
-                                font.pixelSize: 9
-                                font.italic: !model.flt
-                                color: "dimgray"
-                            }
-                            Label {
-                                text: model.cdtacntname
-                                // text: "[" + String(model.acntcdt || "") + "]"
-                                font.pixelSize: 9
-                                font.italic: !model.flt
-                                color: "dimgray"
-                            }
-                            Label {
-                                text: model.dcmsubnote
-                                font.pixelSize: 9
-                                font.italic: !model.flt
-                                color: "dimgray"
-                            }
-                        } */
                     }
 
-                    // 3. Фінансова колонка (Ціна, Еквівалент, Знижки, Бонуси) - Видима тільки для комерційного роздробу
+                    // Фінансова колонка (Ціна, Еквівалент, Знижки, Бонуси) - Видима тільки для комерційного роздробу
                     ColumnLayout {
                         Layout.preferredWidth: 110
                         visible: rootDlg.isTrade
@@ -600,7 +600,6 @@ Window {
                     model: ListModel{}
                     delegate: dlg
 
-                    // Плавні тач-анімації списку
                     add: Transition { NumberAnimation { properties: "x,y"; from: 100; duration: 250; easing.type: Easing.OutQuad } }
                     addDisplaced: Transition { NumberAnimation { properties: "x,y"; duration: 250 } }
                     remove: Transition { ParallelAnimation { NumberAnimation { property: "opacity"; to: 0; duration: 200 } NumberAnimation { properties: "x,y"; to: 100; duration: 200 } } }
@@ -683,14 +682,14 @@ Window {
 
                     // Фільтри адаптовані під новий ISO-UTC формат нашої міграції 147 версії
                     model: ListModel {
-                        ListElement { text: "За поточну зміну"; table: "docum"; filter: ""; val: "" }
-                        ListElement { text: "Останні 2 тижні"; table: "documall"; filter: "last2Week"; val: "date('now', '-14 day')" }
-                        ListElement { text: "За останній місяць"; table: "documall"; filter: "last1Month"; val: "date('now', '-1 month')" }
-                        ListElement { text: "За ост.3 місяці"; table: "documall"; filter: "last3Month"; val: "date('now', '-3 month')" }
-                        ListElement { text: "За останній рік"; table: "documall"; filter: "last1Year"; val: "date('now', '-1 year')" }
-                        ListElement { text: "З початку місяця"; table: "documall"; filter: "startOfMonth"; val: "date('now', 'start of month')" }
-                        ListElement { text: "З початку року"; table: "documall"; filter: "startOfYear"; val: "date('now', 'start of year')" }
-                        ListElement { text: "Весь період (архів)"; table: "documall"; filter: "all"; val: "2000-01-01" }
+                        ListElement { text: "За поточну зміну"; filter: ""; val: "" }
+                        ListElement { text: "Останні 2 тижні"; filter: "last2Week"; val: "date('now', '-14 day')" }
+                        ListElement { text: "За останній місяць"; filter: "last1Month"; val: "date('now', '-1 month')" }
+                        ListElement { text: "За ост.3 місяці"; filter: "last3Month"; val: "date('now', '-3 month')" }
+                        ListElement { text: "За останній рік"; filter: "last1Year"; val: "date('now', '-1 year')" }
+                        ListElement { text: "З початку місяця"; filter: "startOfMonth"; val: "date('now', 'start of month')" }
+                        ListElement { text: "З початку року"; filter: "startOfYear"; val: "date('now', 'start of year')" }
+                        ListElement { text: "Весь період (архів)"; filter: "all"; val: "1970-01-01" }
                     }
 
                     textRole: 'text'
@@ -817,6 +816,12 @@ Window {
         }
     }
 
+    Rectangle {
+        anchors.fill: parent; color: "#60ffffff"; visible: dcmViewRootWindow.isProcessing
+        BusyIndicator { anchors.centerIn: parent; running: dcmViewRootWindow.isProcessing }
+        MouseArea { anchors.fill: parent }
+    }
+
     UIPopupSelect{
         id: selectPopup
         // width: 360
@@ -826,20 +831,12 @@ Window {
         onSelected: (code, id, name) => {
             if (code==="default"){
                 loadAction.filter = null;
-                // loadAction.filter = {"code":"", "val":""}
-                // dcmViewRootWindow.dbFilter = null
             } else if (code === "acntno") {        // acntno
                 loadAction.filter = {"code":"acntno", "val":id}
-                // dcmViewRootWindow.dbFilter = `(pid IS NULL OR pid ='' OR acntcdt = '${id}')`
             } else if (code==="currency") {
                 loadAction.filter = {"code":"article", "val":id}
-                // const crnFilter = !id ? "itemid IS NULL OR itemid = ''"
-                //                       : `itemid = '${id}'`
-                // dcmViewRootWindow.dbFilter = `(pid IS NULL OR pid ='' OR ${crnFilter})`
-                // console.info(`II: DcmView.qml#7eh dbFilter=${dbFilter}`)
             } else if (code==="article") {
                 loadAction.filter = {"code":"article", "val":id}
-                // dcmViewRootWindow.dbFilter = `(pid IS NULL OR pid ='' OR itemid = '${id}')`
             } else if (code==="client") {
                 loadAction.filter = {"code":"client", "val":id}
             } else {
