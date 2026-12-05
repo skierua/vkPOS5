@@ -472,7 +472,8 @@ ListModel {
             // const effectivePrice = (dcm.dprice || 0) * (mRoot.rate || 1);
             // const eq = Math.round(100 * (sign * amnt * l_effPrice(idx))) / 100;
             const eq = Math.round(100 * (sign * amnt * effPrice)) / 100;
-            // console.log(`3he7#ModelBind idx=${idx} eq=${eq} pr=${l_effPrice(idx)}`)
+            // console.log(`3he7#ModelBind`, dcm.dprice, dcm.drate, dcm.dpriceQty)
+            // console.log(`3he7#ModelBind idx=${idx} eq=${eq}`, amnt, effPrice, (sign * amnt * effPrice))
             setProperty(idx, 'moneyEq', eq);
             if (eq === 0) setProperty(idx, 'err', "Missing document price");
             if (l_isArticle(idx) && !dcm.priceType !== 'offer'){

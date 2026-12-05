@@ -11,6 +11,7 @@ const ARTICLES = new Map(); // for currencies only
 const SQL_STMT = `
     SELECT item.pkey AS id,
         coalesce(item.parentid, '') AS pid,
+        folder,
         scancode,
         itemchar,
         itemname,

@@ -12,7 +12,7 @@ const PROXY_ROW = [];
 const PROXY_SECTION = new Set();
 
 const PAGE_CAPACITY = 50;
-const PAGER = [];
+// const PAGER = [];
 const CLIENT_CACHE = new Map();
 const ACNT_CACHE = new Map();
 
@@ -25,51 +25,155 @@ function sectInfo(code) {
     return SECTION_CACHE.get(String(code || ""));
 }
 
-function load(db, dbFilter) {
+function load(db, dbStart, dbFilter) {
+    // console.info("II:#92i dcmview.js", "[", dbStart, "]", JSON.stringify(dbFilter))
     ROW_CACHE.length = 0;
     SECTION_CACHE.clear();
     if (!db) return Promise.reject("Missing DB");
-    const start = String(dbFilter?.start || "");
+    const start = String(dbStart || "");
     const sqlCrntTbl = LibBind.selStmt(false);
     const sqlStrgTbl = LibBind.selStmt(true);
-    const dcmSource = [];
-    const bindSource = [];
 
     const cond = [];
     const param = [];
 
-    if (!!start) {
-        cond.push("date(dcmtime) >= ?");
-        param.push(start);
-    }
+    const dcmSql = [];
+    const bindSql = [];
 
     let crntDataFilter = "";
     let strgDataFilter = "";
-    if (String(dbFilter.code ?? "") === "acntno") {
-        cond.push("acntcdt = ?");
-        param.push(String(dbFilter.val ?? ""));
 
-        crntDataFilter = "SELECT DISTINCT parentid FROM docum";
-        strgDataFilter = "SELECT DISTINCT parentid FROM strgdocum";
+    if (!!dbFilter && !!dbFilter.code){
+        const fltCode = String(dbFilter.code ?? "");
+        const fltVal = String(dbFilter.val ?? "");
+        if ( fltCode === "acntno") {
+            dcmSql.push(`${sqlCrntTbl} WHERE parentid IN ( SELECT DISTINCT parentid FROM docum WHERE acntcdt = ? )`);
+            bindSql.push(`${sqlCrntTbl} WHERE id IN ( SELECT DISTINCT parentid FROM docum WHERE acntcdt = ? )`);
+
+            cond.length = 0; param.length = 0;
+            param.push(fltVal);
+            if (!!start) {
+                cond.push("acntcdt = ?");
+                param.push(fltVal);
+                cond.push("date(dcmtime) > ?");
+                param.push(start);
+                const condStr = COMM.buildWhereClause(cond);
+                dcmSql.push(`${sqlStrgTbl} WHERE parentid IN (SELECT DISTINCT parentid FROM strgdocum ${condStr}) `)
+                bindSql.push(`${sqlStrgTbl} WHERE dcmid IN (SELECT DISTINCT parentid FROM strgdocum ${condStr}) `)
+            }
+        } else if (fltCode === "currency"
+                   || String(dbFilter.code ?? "") === "article") {
+            cond.length = 0; param.length = 0;
+            if (!fltVal){
+                cond.push("(item IS NULL OR item = '')");
+                dcmSql.push(`${sqlCrntTbl} WHERE parentid IN ( SELECT DISTINCT parentid FROM docum WHERE (item IS NULL OR item = '') )`);
+                bindSql.push(`${sqlCrntTbl} WHERE id IN ( SELECT DISTINCT parentid FROM docum WHERE (item IS NULL OR item = '') )`);
+            } else {
+                dcmSql.push(`${sqlCrntTbl} WHERE parentid IN ( SELECT DISTINCT parentid FROM docum WHERE item = ? )`);
+                bindSql.push(`${sqlCrntTbl} WHERE id IN ( SELECT DISTINCT parentid FROM docum WHERE item = ? )`);
+                param.push(fltVal);
+            }
+            if (!!start) {
+                cond.push("date(dcmtime) > ?");
+                param.push(start);
+                if (!fltVal){
+                    cond.push("(item IS NULL OR item = '')");
+                } else {
+                    cond.push("item = ?");
+                    param.push(fltVal);
+                }
+                const condStr = COMM.buildWhereClause(cond);
+                dcmSql.push(`${sqlStrgTbl} WHERE parentid IN (SELECT DISTINCT parentid FROM strgdocum ${condStr}) `)
+                bindSql.push(`${sqlStrgTbl} WHERE dcmid IN (SELECT DISTINCT parentid FROM strgdocum ${condStr}) `)
+            }
+        } else if (fltCode === "client") {
+            cond.length = 0; param.length = 0;
+            dcmSql.push(`${sqlCrntTbl} WHERE parentid IN ( SELECT DISTINCT parentid FROM docum
+                        WHERE acntcdt IN (SELECT acntno FROM acntbal WHERE client = ? )
+                        UNION SELECT id FROM docum WHERE client = ? )`);
+            bindSql.push(`${sqlCrntTbl} WHERE id IN ( SELECT DISTINCT parentid FROM docum
+                         WHERE acntcdt IN (SELECT acntno FROM acntbal WHERE client = ? )
+                         UNION SELECT id FROM docum WHERE client = ? )`);
+            param.push(fltVal);
+            param.push(fltVal);
+
+            if (!!start) {
+                dcmSql.push(`${sqlStrgTbl} WHERE parentid IN ( SELECT DISTINCT parentid FROM strgdocum
+                            WHERE acntcdt IN (SELECT acntno FROM acntbal WHERE client = ? ) AND date(dcmtime) > ?
+                            UNION SELECT dcmid FROM strgdocum WHERE client = ? AND date(dcmtime) > ?  )`);
+                bindSql.push(`${sqlStrgTbl} WHERE dcmid IN ( SELECT DISTINCT parentid FROM strgdocum
+                             WHERE acntcdt IN (SELECT acntno FROM acntbal WHERE client = ? ) AND date(dcmtime) > ?
+                             UNION SELECT dcmid FROM strgdocum WHERE client = ? AND date(dcmtime) > ?  )`);
+                param.push(fltVal);
+                param.push(start);
+                param.push(fltVal);
+                param.push(start);
+            }
+        } else return Promise.reject("BAD filter code");
+
+    } else {
+        dcmSql.push(`${sqlCrntTbl} WHERE COALESCE(parentid, '') != ''`)
+        bindSql.push(`${sqlCrntTbl} WHERE COALESCE(parentid, '') = ''`)
+        if (!!start) {
+            dcmSql.push(`${sqlStrgTbl} WHERE COALESCE(parentid, '') != '' AND date(dcmtime) > ? `)
+            bindSql.push(`${sqlStrgTbl} WHERE COALESCE(parentid, '') = '' AND date(dcmtime) > ? `)
+            param.push(start);
+        }
     }
-    const condStr = COMM.buildWhereClause(cond)
-    let sql = `${sqlCrntTbl} WHERE parentid IN (${crntDataFilter} ${condStr})`;
-    if (!!start) {
-        param.push(start);
-        param.push(String(dbFilter.val ?? ""));
-        sql += ` UNION ${sqlStrgTbl} WHERE parentid IN (${strgDataFilter} ${condStr})`;
-    }
-    console.info("II:#52 dcmview.js", sql, condStr, JSON.stringify(param))
-    return LibDb.selectPromise(db, sql, param)
-    .then(resp =>{
-       console.info("II:#52 dcmview.js", JSON.stringify(resp))
-    })
-    .catch(err => {
-      throw err;
-    });
+    const dcmSqlStr = dcmSql.join(' UNION ');
+    const bindSqlStr = bindSql.join(' UNION ');
+    // console.info("II:#6553 dcmview.js", dcmSqlStr)
+    // console.info("II:#6553 dcmview.js", bindSqlStr)
+    // console.info("II:#9u3h dcmview.js", JSON.stringify(param))
     // return Promise.resolve("Ok");
+
+    return LibDb.selectPromise(db, bindSqlStr, param)
+    .then( bindSource => {
+       // console.info("II:#52 dcmview.js", JSON.stringify(dcms))
+        for (let v of bindSource) {
+          const clid = v.clid || "";
+          if (!!clid){
+              if (!CLIENT_CACHE.has(String(clid))){
+                  const client = LibClient.client(db, clid);
+                  CLIENT_CACHE.set(clid, client);
+              }
+              // console.info(`II: dcmview,js/load clid=${clid}`)
+              v.clname = CLIENT_CACHE.get(String(clid || ""))?.name || clid;
+          } else v.clname = "";
+
+          SECTION_CACHE.set(String(v.dcmid), v);
+        }
+        return LibDb.selectPromise(db, dcmSqlStr, param)
+    })
+    .then( dcmSource => {
+        const dcmList = dcmSource.sort((a, b) =>
+           ((Number(b.shftid || Number.MAX_SAFE_INTEGER) - Number(a.shftid || Number.MAX_SAFE_INTEGER) )
+            || (b.pid - a.pid)
+            || (a.dcmid - b.dcmid))
+        )
+        .map(function(v) {
+           const acntno = String(v.acntcdt || "");
+           if (!ACNT_CACHE.has(String(acntno))){
+               const acnt = LibAcnt.acntbal(db, acntno);
+               ACNT_CACHE.set(String(acntno || ""), acnt);
+           }
+               // Створюємо копію об'єкта v та додаємо jarticle
+           const cdtacnt = ACNT_CACHE.get(String(acntno || ""))
+           const acntclnt = cdtacnt?.clname || "";
+           const acntname = cdtacnt?.note || `[${cdtacnt?.name}]` || "N/A";
+           // console.info(`II: dcmview.js/load#9ie ${JSON.stringify(cdtacnt)}`, `${acntclnt}:${acntname}:${v.acntcdt}` )
+               return Object.assign({}, v, {
+                   jarticle: LibItem.getItemById(db, v.itemid),
+                   cdtacntname: `${acntclnt}:${acntname}:${v.acntcdt}`,
+                   flt: true
+               });
+           });
+        if (dcmList.length < 60000) ROW_CACHE.push(...dcmList);
+        else for (let row of dcmList) { ROW_CACHE.push(row); };
+    });
 }
 
+// DEPRECATED
 function load_2(db, model, ui) {
     // ROW_CACHE.splice(0, ROW_CACHE.length);
     ROW_CACHE.length = 0;
@@ -143,8 +247,6 @@ function load_2(db, model, ui) {
 
 
 function isAllowed(row, flt, dcmType) {
-    // console.info("II:#111 dcmview.js ", `[${flt}]`,  dcmType)
-    // if (!row) return false;
     if ((!flt || flt === "") && !dcmType) return true;
     const dcm = ROW_CACHE[row];
     const checkFlt = !dcmType ? true
@@ -178,9 +280,9 @@ function filterData(model, ui){
     // PROXY_ROW.splice(0, PROXY_ROW.length);
     PROXY_ROW.length = 0;
     PROXY_SECTION.clear();
-    const dcmType = String(ui?.dcmType || '') ;
+    const dcmType = String(ui?.dcmType ?? '') ;
     const flt = (ui?.filter || "");
-    const isFlt = (!!dcmType || !flt);
+    const isFlt = (!!dcmType || !!flt);
     // console.info("II: dcmview.js/filterData dcmType, flt, isFlt", dcmType, flt, isFlt, '===');
     if (isFlt){
         for ( let r =0; r < ROW_CACHE.length; ++r){
@@ -199,9 +301,6 @@ function filterData(model, ui){
 
     ui?.setPages?.(Math.ceil(PROXY_ROW.length / PAGE_CAPACITY));
     ui?.setBinds?.(PROXY_SECTION.size);
-
-    // console.info(`II: dcmview.js/filterData PAGER:${JSON.stringify(PAGER)}`);
-    // console.info(`II: dcmview.js/filterData pages:${PAGER.length} binds:${fcount}`);
 
     populate(model)
 }

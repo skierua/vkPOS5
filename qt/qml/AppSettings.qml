@@ -361,7 +361,7 @@ Item {
                                 id: editTerm;
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 56
-                                title: "Ідентифікатор (Код терміналу)"
+                                title: "Код терміналу"
                                 placeholderText: "Введіть унікальний код каси..."
                                 onTextChanged: btnSaveSettings.enabled = isBasicTabChanged();
                             }
@@ -370,7 +370,7 @@ Item {
                                 id: editTermName;
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 56
-                                title: "Ідентифікатор (Назва терміналу)"
+                                title: "Назва терміналу"
                                 placeholderText: "Введіть назву каси..."
                                 onTextChanged: btnSaveSettings.enabled = isBasicTabChanged();
                             }
@@ -551,10 +551,11 @@ Item {
                                         REST.connect((err, msg) => {
                                             restTab.connected = REST.IS_CONNECTED;
                                             editRestToken.text = REST.TOKEN;
+                                            root.vkEvent("restConnChanged", REST.IS_CONNECTED);
                                             if (!err) {
-                                                root.vkEvent("info", "З'єднання з REST сервером успішно встановлено!");
+                                                // console.log("info", "З'єднання з REST сервером успішно встановлено!");
                                             } else {
-                                                root.vkEvent("error", "Помилка REST шлюзу: " + String(msg));
+                                                console.log("error", "Помилка REST шлюзу: " + String(msg));
                                             }
                                         });
                                     }
