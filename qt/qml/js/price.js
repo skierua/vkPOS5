@@ -537,6 +537,8 @@ function printPricesQueue(){
                     id: row.id,
                     atcl: row.itemchar,
                     scancode: row.scancode,
+                    price: row.price.price,
+                    dsc: row.dsc.price,
                     major: dscObj.major,
                     minor: dscObj.minor,
                     qty: row.qty,
@@ -551,6 +553,8 @@ function printPricesQueue(){
                     id: row.id,
                     atcl: row.itemchar,
                     scancode: row.scancode,
+                    price: row.price.price,
+                    offer: row.offer.price,
                     major: offerObj.major,
                     minor: offerObj.minor,
                     qty: row.qty,
@@ -567,6 +571,16 @@ function printPricesQueue(){
     //              JSON.stringify(offerQueue));
     return { baseQueue: baseQueue, dscQueue: dscQueue, offerQueue: offerQueue };
 
+}
+
+function flushPrint(model, page = 1){
+    if (!model) return;
+    for (let item of ROW_CACHE){
+        if (item.price) item.price.print = false;
+        if (item.dsc) item.dsc.print = false;
+        if (item.offer) item.offer.print = false;
+    }
+    populate(model, page);
 }
 
 

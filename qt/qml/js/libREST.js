@@ -229,7 +229,7 @@ function uploadMonRepo(db, vdate = new Date().toISOString(), callback) {
                  ? new Date().toISOString().substring(0, 7)
                  : vdateT.substring(0, 7);
     const source = LibRepo.monProfit(db, period);
-    console.info("II:#42s source.js ", JSON.stringify(source))
+    console.info("II:#42s libREST.js ", JSON.stringify(source))
     const repo = source.map(v => {
            const parts = v.acnt.split(/\.|\//);
            if (!parts[1] || !parts[2] ) return null;
@@ -254,7 +254,7 @@ function uploadMonRepo(db, vdate = new Date().toISOString(), callback) {
         console.warn("WW: REST.uploadMonRepo is PROHIBITED (BAN_SEND = true) !!!")
         console.warn(`WW: REST.uploadMonRepo req=${JSON.stringify(repoReq)}`)
     } else {
-        console.warn(`WW: REST.uploadMonRepo req=${JSON.stringify(repoReq)}`)
+        // console.warn(`WW: REST.uploadMonRepo req=${JSON.stringify(repoReq)}`)
         postRequest("/app_api", repoReq, (err, resp) => { callback(err, resp); });
         // postRequest("/reports", repoReq, (err, resp) => { callback(err); });
     }

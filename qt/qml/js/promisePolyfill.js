@@ -1,5 +1,6 @@
 .pragma library
 
+// finally in QT/QML is not defined
 if (typeof Promise !== 'undefined' && !Promise.prototype.finally) {
     Promise.prototype.finally = function (callback) {
         const P = this.constructor;
