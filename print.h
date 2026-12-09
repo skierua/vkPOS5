@@ -48,6 +48,8 @@ public:
     // Q_INVOKABLE int printPriceTags(const QVariantList &printQueue);
 
     Q_INVOKABLE void printStandardPriceTags(const QVariantList &items, int pt = 0);
+    Q_INVOKABLE bool printDscTags(const QVariantList &items) const;
+    Q_INVOKABLE bool printOfferTags(const QVariantList &items);
     Q_INVOKABLE bool printPriceTags(const QVariantList &printQueue);
 
 signals:
@@ -78,6 +80,8 @@ private:
     const QString m_orderSubPath{"report/order.pdf"};
     const QString m_TAXcheckSubPath{"report/lastTAXcheck.pdf"};
     const QString m_standartPriceSubPath{"report/priceTag_standart.pdf"};
+    const QString m_dscPriceSubPath{"report/priceTag_dsc.pdf"};
+    const QString m_offerPriceSubPath{"report/priceTag_offer.pdf"};
 
     // Головна функція рендеру (макетування) чека
     int paintCheck(const QVariantMap &bind, int mode = 1, int copy = 0);

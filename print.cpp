@@ -16,9 +16,11 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QLocale>
+#include <QtNumeric>
 #include <QPainter>
 #include <QPageLayout>
 #include <QPageSize>
+#include <QPainterPath>
 #include <QPdfWriter>
 #include <QPen>
 #include <QPixmap>
@@ -762,7 +764,7 @@ bool Print::printPriceTags(const QVariantList &printQueue) {
             badgeText = QStringLiteral("АКЦІЯ");
         } else if (printDsc && dsc > 0) {
             finalPrice = price * (1.0 - dsc);
-            badgeText = QStringLiteral("ЗНИЖКА -%1%").arg(qRound(dsc * 100));
+            badgeText = QStringLiteral("ЗНИЖКА -%1%").arg( qRound(dsc * 100));
         }
 
         // 3. Плашка акції або стара перекреслена ціна
@@ -802,6 +804,440 @@ bool Print::printPriceTags(const QVariantList &printQueue) {
     return ok;
 }
 
+
+
+\
+bool Print::printOfferTags(const QVariantList &items)
+{
+    if (items.isEmpty()) {
+        return false;
+    }
+    constexpr QRgb colCutLine   = 0x9CA3AF; // QColor("#9CA3AF")	QColor(0x9CA3AF)	Пунктирна рамка відрізу
+    constexpr QRgb colDarkBg    = 0x1F2937; // QColor("#1F2937")	QColor(0x1F2937)	Темна акційна шапка та контур картки
+    constexpr QRgb colTextMain  = 0x111827; // QColor("#111827")	QColor(0x111827)	Основний темний текст і ціна
+    constexpr QRgb colDivider   = 0xE5E7EB; // QColor("#E5E7EB")	QColor(0xE5E7EB)	Тонка роздільна лінія
+    constexpr QRgb colTextMuted = 0x6B7280; // QColor("#6B7280")	QColor(0x6B7280)	Підписи та футер
+    constexpr QRgb colOldPrice  = 0x4B5563; // QColor("#4B5563")	QColor(0x4B5563)	Перекреслена стара ціна
+    constexpr QRgb colCurrency  = 0x374151; // QColor("#374151")	QColor(0x374151)	Підпис валюти «грн»
+
+    QString outputFilePath = getAbsoluteReportPath(m_offerPriceSubPath);
+    const QFileInfo outInfo(outputFilePath);
+    if (!outInfo.dir().exists()) {
+        QDir().mkpath(outInfo.dir().absolutePath());
+    }
+    // QDir().mkpath(QStringLiteral("report"));
+    // const QString outPath = QStringLiteral("report/printoffer.pdf");
+
+    QPdfWriter writer(outputFilePath);
+    writer.setPageSize(QPageSize(QPageSize::A4));
+    writer.setPageOrientation(QPageLayout::Portrait);
+    // writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Point);
+    writer.setPageMargins(QMarginsF(0, 0, 0, 0));
+    writer.setResolution(72);
+    // writer.setResolution(96);
+
+    QPainter painter;
+    if (!painter.begin(&writer)) {
+        qWarning("Failed to open PDF file for writing: %s", qPrintable(outputFilePath));
+        return false;
+    }
+
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+
+    const int pageWidth = writer.width();
+    const int pageHeight = writer.height();
+
+    const double marginX = 24.0;
+    const double marginY = 20.0;
+    const double gap = 1.5; //6.0;
+
+    const double pwidth = (pageWidth - 2.0 * marginX - 2.0 * gap) / 3.0;
+    const double pheight = (pageHeight - 2.0 * marginY - 3.0 * gap) / 4.0;
+
+    int r = 0;
+    const QLocale locale;
+    const QString currentDateStr = QDate::currentDate().toString(QStringLiteral("dd.MM.yyyy"));
+    const QString mainFontFamily = QStringLiteral("DejaVu Sans");
+
+    for (const QVariant &varItem : items) {
+        const QVariantMap item = varItem.toMap();
+
+        // Підтримуємо можливість друку кількох копій цінника (за замовчуванням 1)
+        const int copies = qMax(1, item.value(QStringLiteral("copies"), 1).toInt());
+
+        const QString articleId   = item.value(QStringLiteral("id")).toString();
+        const QString articleName = item.value(QStringLiteral("atcl"), item.value(QStringLiteral("itemname")).toString()).toString();
+        const double oldPriceVal  = item.value(QStringLiteral("price")).toDouble();
+        const double offerPriceVal = item.value(QStringLiteral("offer")).toDouble();
+
+        // Пропускаємо позиції без акційної ціни
+        if (offerPriceVal <= 0.0) {
+            continue;
+        }
+
+        for (int c = 0; c < copies; ++c) {
+            if ((r % 12 == 0) && (r != 0)) {
+                writer.newPage();
+            }
+
+            const int col = (r % 12) % 3;
+            const int row = (r % 12) / 3;
+            const double xo = marginX + col * (pwidth + gap);
+            const double yo = marginY + row * (pheight + gap);
+
+            const QRectF cardRect(xo, yo, pwidth, pheight);
+
+            // Зовнішня пунктирна лінія відрізу
+            QPen cutPen(QColor(0x9CA3AF), 1, Qt::DashLine);
+            painter.setPen(cutPen);
+            painter.setBrush(Qt::white);
+            painter.drawRect(cardRect);
+
+            // Внутрішня картка зі скругленими кутами
+            const QRectF innerRect = cardRect.adjusted(4, 4, -4, -4);
+            QPainterPath cardPath;
+            cardPath.addRoundedRect(innerRect, 8, 8);
+
+            painter.setPen(QPen(QColor(0x1F2937), 1.5));
+            painter.fillPath(cardPath, Qt::white);
+            painter.drawPath(cardPath);
+
+            // Контрастна темна шапка ("АКЦІЯ" + бейдж знижки %)
+            const double headerH = innerRect.height() * 0.18;
+            const QRectF headerRect(innerRect.left(), innerRect.top(), innerRect.width(), headerH);
+
+            painter.save();
+            painter.setClipPath(cardPath);
+            painter.fillRect(headerRect, QColor(0x1F2937));
+
+            QFont headerFont(mainFontFamily, 15, QFont::Bold);
+            headerFont.setLetterSpacing(QFont::AbsoluteSpacing, 2.0);
+            painter.setFont(headerFont);
+            painter.setPen(Qt::white);
+            painter.drawText(headerRect.adjusted(10, 0, -10, 0), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("АКЦІЯ"));
+
+            // Бейдж вигоди праворуч у шапці
+            if (oldPriceVal > offerPriceVal && oldPriceVal > 0.0) {
+                const int discountPct = qRound(((oldPriceVal - offerPriceVal) / oldPriceVal) * 100.0);
+                if (discountPct > 0) {
+                    const QRectF badgeRect(headerRect.right() - 62, headerRect.top() + 4, 54, headerH - 8);
+                    painter.setBrush(Qt::white);
+                    painter.setPen(Qt::NoPen);
+                    painter.drawRoundedRect(badgeRect, 4, 4);
+
+                    QFont badgeFont(mainFontFamily, 11, QFont::Bold);
+                    painter.setFont(badgeFont);
+                    painter.setPen(QColor(0x111827));
+                    painter.drawText(badgeRect, Qt::AlignCenter, QStringLiteral("-%1%").arg(discountPct));
+                }
+            }
+            painter.restore();
+
+            // Назва товару
+            const QRectF nameRect(innerRect.left() + 8, headerRect.bottom() + 4, innerRect.width() - 16, innerRect.height() * 0.25);
+            QFont nameFont(mainFontFamily, 11, QFont::Bold);
+            painter.setFont(nameFont);
+            painter.setPen(QColor(0x111827));
+            painter.drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap, articleName);
+
+            // Тонка роздільна лінія
+            const double sepY = nameRect.bottom() + 2;
+            painter.setPen(QPen(QColor(0xE5E7EB), 1));
+            painter.drawLine(QPointF(innerRect.left() + 8, sepY), QPointF(innerRect.right() - 8, sepY));
+
+            // Звичайна (стара) перекреслена ціна
+            const QRectF oldPriceArea(innerRect.left() + 8, sepY + 4, innerRect.width() - 16, innerRect.height() * 0.14);
+            if (oldPriceVal > offerPriceVal) {
+                QFont lblFont(mainFontFamily, 8, QFont::Normal);
+                painter.setFont(lblFont);
+                painter.setPen(QColor(0x6B7280));
+                painter.drawText(oldPriceArea, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Звичайна ціна:"));
+
+                QFont oldFont(mainFontFamily, 13, QFont::Bold);
+                oldFont.setStrikeOut(true);
+                painter.setFont(oldFont);
+                painter.setPen(QColor(0x4B5563));
+                painter.drawText(oldPriceArea, Qt::AlignRight | Qt::AlignVCenter,
+                                 locale.toString(oldPriceVal, 'f', 2) + QStringLiteral(" грн"));
+            }
+
+            // Акційна ціна (великі гривні + копійки та "грн")
+            const int wholePart = qFloor(offerPriceVal);
+            const int kopPart = qRound((offerPriceVal - wholePart) * 100.0);
+
+            const QRectF priceArea(innerRect.left() + 8, oldPriceArea.bottom() + 2, innerRect.width() - 16, innerRect.height() * 0.30);
+            const double kopBoxWidth = 46.0;
+            const QRectF wholeRect(priceArea.left(), priceArea.top(), priceArea.width() - kopBoxWidth - 4, priceArea.height());
+            const QRectF kopRect(wholeRect.right() + 4, priceArea.top() + 4, kopBoxWidth, priceArea.height() * 0.48);
+            const QRectF currRect(wholeRect.right() + 4, kopRect.bottom(), kopBoxWidth, priceArea.height() * 0.42);
+
+            QFont wholeFont(mainFontFamily, offerPriceVal >= 1000.0 ? 34 : 44, QFont::Black);
+            painter.setFont(wholeFont);
+            painter.setPen(QColor("#111827"));
+            painter.drawText(wholeRect, Qt::AlignRight | Qt::AlignVCenter,
+                             locale.toString(static_cast<double>(wholePart), 'f', 0));
+
+            QFont kopFont(mainFontFamily, 16, QFont::Bold);
+            kopFont.setUnderline(true);
+            painter.setFont(kopFont);
+            painter.drawText(kopRect, Qt::AlignLeft | Qt::AlignBottom,
+                             QString::number(kopPart).rightJustified(2, QLatin1Char('0')));
+
+            QFont currFont(mainFontFamily, 9, QFont::Bold);
+            painter.setFont(currFont);
+            painter.setPen(QColor("#374151"));
+            painter.drawText(currRect, Qt::AlignLeft | Qt::AlignTop, QStringLiteral("грн"));
+
+            // Футер картки: ID артикулу та дата
+            const QRectF footerRect(innerRect.left() + 8, innerRect.bottom() - 16, innerRect.width() - 16, 13);
+            QFont footerFont(QStringLiteral("DejaVu Sans Mono"), 7);
+            painter.setFont(footerFont);
+            painter.setPen(QColor("#6B7280"));
+            painter.drawText(footerRect, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Арт: ") + articleId);
+            painter.drawText(footerRect, Qt::AlignRight | Qt::AlignVCenter, currentDateStr);
+
+            ++r;
+        }
+    }
+
+    painter.end();
+    return (r > 0);
+}
+
+// #include <QPdfWriter>
+// #include <QPainter>
+// #include <QPainterPath>
+// #include <QPageSize>
+// #include <QDir>
+// #include <QLocale>
+// #include <QDate>
+// #include <QtMath>
+// #include <QVariantList>
+// #include <QVariantMap>
+// #include <QDebug>
+
+/*
+ * Генерує PDF-файл зі знижковими цінниками (сітка 3x4 на аркуші A4) у "report/printdsc.pdf".
+ *
+ * Параметри:
+ *   items (QVariantList) - список товарів (QVariantMap), де кожен елемент містить:
+ *     - "id"       (QString/int) : унікальний код / артикул товару
+ *     - "atcl"     (QString)     : назва товару (альтернативний ключ: "itemname")
+ *     - "price"    (double)      : базова (звичайна) ціна продажу до знижки
+ *     - "dsc"      (double)      : розмір знижки у вигляді частки (напр., 0.15 для 15%)
+ *     - "copies"   (int, опц.)   : кількість копій цінника для друку (за замовчуванням 1)
+ *
+ * Повертає:
+ *   bool - true, якщо сформовано хоча б один цінник і файл успішно збережено; інакше false.
+ */
+bool Print::printDscTags(const QVariantList &items) const
+{
+    if (items.isEmpty()) {
+        return false;
+    }
+
+    QString outputFilePath = getAbsoluteReportPath(m_dscPriceSubPath);
+    const QFileInfo outInfo(outputFilePath);
+    if (!outInfo.dir().exists()) {
+        QDir().mkpath(outInfo.dir().absolutePath());
+    }
+    // QDir().mkpath(QStringLiteral("report"));
+    // const QString outPath = QStringLiteral("report/printdsc.pdf");
+
+    QPdfWriter writer(outputFilePath);
+    writer.setPageSize(QPageSize(QPageSize::A4));
+    // writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Point);
+    writer.setPageMargins(QMarginsF(0, 0, 0, 0));
+    writer.setResolution(96);
+
+    QPainter painter;
+    if (!painter.begin(&writer)) {
+        qWarning() << "Print::printDscTags: failed to open" << outputFilePath;
+        return false;
+    }
+
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+
+    // Кольори у форматі QRgb (без парсингу рядків, чисто для Clazy)
+    constexpr QRgb colCutLine   = 0x9CA3AF;
+    constexpr QRgb colHeaderBg  = 0x374151; // Графітовий фон шапки знижки
+    constexpr QRgb colBadgeBg   = 0x111827; // Темний бейдж відсотка
+    constexpr QRgb colTextMain  = 0x111827;
+    constexpr QRgb colDivider   = 0xE5E7EB;
+    constexpr QRgb colTextMuted = 0x6B7280;
+    constexpr QRgb colOldPrice  = 0x4B5563;
+    constexpr QRgb colCurrency  = 0x374151;
+
+    const int pageWidth = writer.width();
+    const int pageHeight = writer.height();
+
+    const double marginX = 24.0;
+    const double marginY = 20.0;
+    const double gap = 1.5; //6.0;
+
+    const double pwidth = (pageWidth - 2.0 * marginX - 2.0 * gap) / 3.0;
+    const double pheight = (pageHeight - 2.0 * marginY - 3.0 * gap) / 4.0;
+
+    int r = 0;
+    const QLocale locale;
+    const QString currentDateStr = QDate::currentDate().toString(QStringLiteral("dd.MM.yyyy"));
+    const QString mainFontFamily = QStringLiteral("DejaVu Sans");
+    const QString monoFontFamily = QStringLiteral("DejaVu Sans Mono");
+
+    for (const QVariant &varItem : items) {
+        const QVariantMap item = varItem.toMap();
+
+        const int copies = qMax(1, item.value(QStringLiteral("copies"), 1).toInt());
+        const QString articleId = item.value(QStringLiteral("id")).toString();
+        const QString articleName = item.value(QStringLiteral("atcl"),
+                                               item.value(QStringLiteral("itemname")).toString()).toString();
+        const double oldPriceVal = item.value(QStringLiteral("price")).toDouble();
+        const double dscFraction = item.value(QStringLiteral("dsc")).toDouble(); // напр. 0.15
+
+        // Пропускаємо позиції без базової ціни або без знижки
+        if (oldPriceVal <= 0.0 || dscFraction <= 0.0 || dscFraction >= 1.0) {
+            continue;
+        }
+
+        const double finalPriceVal = oldPriceVal * (1.0 - dscFraction);
+        const int discountPct = qRound(dscFraction * 100.0);
+
+        for (int c = 0; c < copies; ++c) {
+            if ((r % 12 == 0) && (r != 0)) {
+                writer.newPage();
+            }
+
+            const int col = (r % 12) % 3;
+            const int row = (r % 12) / 3;
+            const double xo = marginX + col * (pwidth + gap);
+            const double yo = marginY + row * (pheight + gap);
+
+            const QRectF cardRect(xo, yo, pwidth, pheight);
+
+            // 1. Зовнішня пунктирна лінія відрізу
+            QPen cutPen(QColor(colCutLine), 1, Qt::DashLine);
+            painter.setPen(cutPen);
+            painter.setBrush(Qt::white);
+            painter.drawRect(cardRect);
+
+            // Внутрішня картка зі скругленими кутами
+            const QRectF innerRect = cardRect.adjusted(4, 4, -4, -4);
+            QPainterPath cardPath;
+            cardPath.addRoundedRect(innerRect, 8, 8);
+
+            painter.setPen(QPen(QColor(colHeaderBg), 1.5));
+            painter.fillPath(cardPath, Qt::white);
+            painter.drawPath(cardPath);
+
+            // 2. Шапка "ЗНИЖКА" зі світлою плашкою та контрастним бейджем "-XX%"
+            const double headerH = innerRect.height() * 0.18;
+            const QRectF headerRect(innerRect.left(), innerRect.top(), innerRect.width(), headerH);
+
+            painter.save();
+            painter.setClipPath(cardPath);
+            painter.fillRect(headerRect, QColor(colDivider));
+
+            // Нижня межа шапки
+            painter.setPen(QPen(QColor(colHeaderBg), 1.5));
+            painter.drawLine(QPointF(headerRect.left(), headerRect.bottom()),
+                             QPointF(headerRect.right(), headerRect.bottom()));
+
+            QFont headerFont(mainFontFamily, 14, QFont::Bold);
+            headerFont.setLetterSpacing(QFont::AbsoluteSpacing, 1.5);
+            painter.setFont(headerFont);
+            painter.setPen(QColor(colTextMain));
+            painter.drawText(headerRect.adjusted(10, 0, -10, 0), Qt::AlignLeft | Qt::AlignVCenter,
+                             QStringLiteral("ЗНИЖКА"));
+
+            // Темний бейдж відсотка знижки праворуч у шапці
+            if (discountPct > 0) {
+                const QRectF badgeRect(headerRect.right() - 64, headerRect.top() + 4, 56, headerH - 8);
+                painter.setBrush(QColor(colBadgeBg));
+                painter.setPen(Qt::NoPen);
+                painter.drawRoundedRect(badgeRect, 4, 4);
+
+                QFont badgeFont(mainFontFamily, 11, QFont::Bold);
+                painter.setFont(badgeFont);
+                painter.setPen(Qt::white);
+                painter.drawText(badgeRect, Qt::AlignCenter, QStringLiteral("-%1%").arg(discountPct));
+            }
+            painter.restore();
+
+            // 3. Назва товару
+            const QRectF nameRect(innerRect.left() + 8, headerRect.bottom() + 4,
+                                  innerRect.width() - 16, innerRect.height() * 0.25);
+            QFont nameFont(mainFontFamily, 11, QFont::Bold);
+            painter.setFont(nameFont);
+            painter.setPen(QColor(colTextMain));
+            painter.drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap, articleName);
+
+            // Роздільна лінія під назвою
+            const double sepY = nameRect.bottom() + 2;
+            painter.setPen(QPen(QColor(colDivider), 1));
+            painter.drawLine(QPointF(innerRect.left() + 8, sepY), QPointF(innerRect.right() - 8, sepY));
+
+            // 4. Стара перекреслена ціна
+            const QRectF oldPriceArea(innerRect.left() + 8, sepY + 4,
+                                      innerRect.width() - 16, innerRect.height() * 0.14);
+            QFont lblFont(mainFontFamily, 8, QFont::Normal);
+            painter.setFont(lblFont);
+            painter.setPen(QColor(colTextMuted));
+            painter.drawText(oldPriceArea, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Стара ціна:"));
+
+            QFont oldFont(mainFontFamily, 13, QFont::Bold);
+            oldFont.setStrikeOut(true);
+            painter.setFont(oldFont);
+            painter.setPen(QColor(colOldPrice));
+            painter.drawText(oldPriceArea, Qt::AlignRight | Qt::AlignVCenter,
+                             locale.toString(oldPriceVal, 'f', 2) + QStringLiteral(" грн"));
+
+            // 5. Нова ціна зі знижкою (гривні великим шрифтом + копійки та "грн")
+            const int wholePart = qFloor(finalPriceVal);
+            const int kopPart = qRound((finalPriceVal - wholePart) * 100.0);
+
+            const QRectF priceArea(innerRect.left() + 8, oldPriceArea.bottom() + 2,
+                                   innerRect.width() - 16, innerRect.height() * 0.30);
+            const double kopBoxWidth = 46.0;
+            const QRectF wholeRect(priceArea.left(), priceArea.top(),
+                                   priceArea.width() - kopBoxWidth - 4, priceArea.height());
+            const QRectF kopRect(wholeRect.right() + 4, priceArea.top() + 4,
+                                 kopBoxWidth, priceArea.height() * 0.48);
+            const QRectF currRect(wholeRect.right() + 4, kopRect.bottom(),
+                                  kopBoxWidth, priceArea.height() * 0.42);
+
+            QFont wholeFont(mainFontFamily, finalPriceVal >= 1000.0 ? 34 : 44, QFont::Black);
+            painter.setFont(wholeFont);
+            painter.setPen(QColor(colTextMain));
+            painter.drawText(wholeRect, Qt::AlignRight | Qt::AlignVCenter,
+                             locale.toString(static_cast<double>(wholePart), 'f', 0));
+
+            QFont kopFont(mainFontFamily, 16, QFont::Bold);
+            kopFont.setUnderline(true);
+            painter.setFont(kopFont);
+            painter.drawText(kopRect, Qt::AlignLeft | Qt::AlignBottom,
+                             QString::number(kopPart).rightJustified(2, QLatin1Char('0')));
+
+            QFont currFont(mainFontFamily, 9, QFont::Bold);
+            painter.setFont(currFont);
+            painter.setPen(QColor(colCurrency));
+            painter.drawText(currRect, Qt::AlignLeft | Qt::AlignTop, QStringLiteral("грн"));
+
+            // 6. Футер картки
+            const QRectF footerRect(innerRect.left() + 8, innerRect.bottom() - 16,
+                                    innerRect.width() - 16, 13);
+            QFont footerFont(monoFontFamily, 7);
+            painter.setFont(footerFont);
+            painter.setPen(QColor(colTextMuted));
+            painter.drawText(footerRect, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Арт: ") + articleId);
+            painter.drawText(footerRect, Qt::AlignRight | Qt::AlignVCenter, currentDateStr);
+            ++r;
+        }
+    }
+    painter.end();
+    return (r > 0);
+}
 /*QString Print::old_savePdf(const QString &base64Data, const QString &fileName){
 // QString Print::savePdf(const QByteArray &base64Data, const QString &fileName){
     // qDebug() << "II: print.cpp#38u" << base64Data;

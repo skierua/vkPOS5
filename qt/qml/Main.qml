@@ -668,7 +668,7 @@ ApplicationWindow {
         running: false
 
         onTriggered: {
-            console.log("#4y6e Main.qml pingRESTTimer/onTriggered ")
+            // console.log("#4y6e Main.qml pingRESTTimer/onTriggered ")
             JS.handlePingREST((status, errstr, footer) => {
                 rateLoader.isRESTConnected = status;
                 footerLeftLabel.text = footer;

@@ -31,6 +31,7 @@ Item {
     property list<Action> vkContextActions: [
         saveModifiedAction,
         printAction,
+        flushPrintAction,
     ]
 
     property list<Action> vkBatchActions: [
@@ -153,10 +154,28 @@ Item {
         text: "📄 Друкувати"
         onTriggered: {
             const response = JS.printPricesQueue();
-            if (prnDriver && response.baseQueue && response.baseQueue.length) {
+            if (!prnDriver) {
+                vkEvent('error', '[Price] Printer is mossing')
+                return
+            }
+            if (response.baseQueue && response.baseQueue.length) {
                 // console.info("II:#222 Price.qml ", "PRINTING")
                 prnDriver.printStandardPriceTags(response.baseQueue)
             }
+            if (response.dscQueue && response.dscQueue.length) {
+                prnDriver.printDscTags(response.dscQueue)
+            }
+            if (response.offerQueue && response.offerQueue.length) {
+                prnDriver.printOfferTags(response.offerQueue)
+            }
+        }
+    }
+    Action {
+        id: flushPrintAction
+        text: "Скинути друк"
+        onTriggered: {
+            vw.currentIndex = -1;
+            JS.flushPrint(priceModel, Number(vcrntEdit.text || 1))
         }
     }
 
