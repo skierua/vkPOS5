@@ -68,9 +68,6 @@ public:
     Q_INVOKABLE QVariantMap dbSelectRow(const QString &sql);
     Q_INVOKABLE QVariantMap getJSONRowFromSQL(const QString &sql) { return dbSelectRow(sql); } // Транзитний fallback
 
-    // Замість повернення важкого рядка JSON (QString),
-    // ми повертаємо QVariantList. Рушій QML бачить його відразу як готовий масив JS-об'єктів [].
-    // Це прискорить роботу таблиць каси у десятки разів і зменшить навантаження на процесор!
     Q_INVOKABLE QVariantList dbSelectRowsJSON(const QString &sql, const QString &filter = QString());
     Q_INVOKABLE QVariantList dbSelectRows(const QString &sql, const QVariantList &params);
 

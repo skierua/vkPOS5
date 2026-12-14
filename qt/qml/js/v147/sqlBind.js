@@ -67,7 +67,7 @@ function dbBind(db, bindid) {
     return jbind;
 }
 
-// dcmview.js
+// dcmview.js, statistic.js
 function selStmt(archive) {
     const isArchive = !!archive;
     const tbl = isArchive ? "strgdocum" : "docum";

@@ -26,8 +26,8 @@ function handleDbNameChanged(db, prn, container, msg, ui){
         return false;
     }
 
-    Migrator.initDatabase(db);
-
+    const migrationOk = Migrator.initDatabase(db);
+    if (!migrationOk) return false;
 
 
     const dfltAcnts = Conf.getAcntList(db);
@@ -279,46 +279,41 @@ function handleDrawerEvent(db, id, row, ui){
     }
 
     if (!id || !row) ui.error?.("Drawer event bad param");
-    if (id === "rowDoubleClicked"){
-       if (String(ui.crntComp?.codeid || "") === "bind") {
-           let ok = true;
-           const clid = row.clid ?? ""
-           const acntno = row.acntno ?? ""
-           if ( clid !== ""
-                && clid !== String(ui.crntComp.crntClient?.clid ?? "")){
-               // const cl = LibClient.client(db, clid)
-               ui.crntComp?.setCrntClient(clid);
-               ui.warn("Змінено клієнта")
-           }
+    if (String(ui.crntComp?.codeid || "") === "bind") {
+       let ok = true;
+       const clid = row.clid ?? ""
+       const acntno = row.acntno ?? ""
+       if ( clid !== ""
+            && clid !== String(ui.crntComp.crntClient?.clid ?? "")){
+           // const cl = LibClient.client(db, clid)
+           ui.crntComp?.setCrntClient(clid);
+           ui.warn("Змінено клієнта")
+       }
 
-           if (acntno !== ui.crntComp.crntAcnt.acntno
-                   && acntno !== LibAcnt.DfltAcnt.cashAcntNo(db) ){
-               const acnt = LibAcnt.acntbal(db, acntno);
-               ui.crntComp.crntAcnt = acnt;
-               ui.warn("Змінено типовий рахунок")
-           }
-           if (String(row?.acntno || "").startsWith(Conf.DEPO_ACNT_PREFIX)
-                   || String(row?.acntno || "").startsWith(Conf.BONUS_ACNT_PREFIX)){
-                ok = ui?.crntComp.newDcm(String(row?.key || ""),
-                            0 - Number(row?.total || 0),
-                            false);
-           }  else if (String(row?.acntno || "").startsWith(Conf.CASH_ACNT_PREFIX)
-                       || String(row?.acntno || "").startsWith(Conf.TRADE_ACNT_PREFIX)){
-                ok = ui?.crntComp.newDcm(String(row?.key || ""),
-                            0,
-                            false);
-           } else {
-               ui?.warn?.("Unsupported account");
-               ui.closeDrawer();
-           }
-            if (!ok) ui.closeDrawer();
+       if (acntno !== ui.crntComp.crntAcnt.acntno
+               && acntno !== LibAcnt.DfltAcnt.cashAcntNo(db) ){
+           const acnt = LibAcnt.acntbal(db, acntno);
+           ui.crntComp.crntAcnt = acnt;
+           ui.warn("Змінено типовий рахунок")
+       }
+       if (String(row?.acntno || "").startsWith(Conf.DEPO_ACNT_PREFIX)
+               || String(row?.acntno || "").startsWith(Conf.BONUS_ACNT_PREFIX)){
+            ok = ui?.crntComp.newDcm(String(row?.key || ""),
+                        0 - Number(row?.total || 0),
+                        false);
+       }  else if (String(row?.acntno || "").startsWith(Conf.CASH_ACNT_PREFIX)
+                   || String(row?.acntno || "").startsWith(Conf.TRADE_ACNT_PREFIX)){
+            ok = ui?.crntComp.newDcm(String(row?.key || ""),
+                        0,
+                        false);
        } else {
-           ui?.error?.("Target component missmatch");
+           ui?.warn?.("Unsupported account");
            ui.closeDrawer();
        }
+        if (!ok) ui.closeDrawer();
     } else {
-        ui.closeDrawer();
-        ui?.warn?.("Drawer bad event");
+       ui?.error?.("Target component missmatch");
+       ui.closeDrawer();
     }
 
 }

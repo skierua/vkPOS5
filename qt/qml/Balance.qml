@@ -541,41 +541,7 @@ Window {
                 section.property: "bind"
                 section.criteria: ViewSection.FullString
                 section.delegate: sectDlg
-/*                section.delegate: Rectangle {
-                                    width: vw.width
-                                    height: 32
-                                    color: "#E5E7EB" // Сучасний світло-сірий фон роздільника (Tailwind Gray 200)
 
-                                    RowLayout {
-                                        anchors {
-                                            fill: parent
-                                            leftMargin: 12
-                                            rightMargin: 12
-                                        }
-                                        spacing: 10
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            verticalAlignment: Text.AlignVCenter
-                                            // Безпечне відсікання назви каси з рядка секції
-                                            text: section.includes("/") ? section.substring(section.lastIndexOf("/") + 1) : section
-                                            font { pixelSize: 13; bold: true }
-                                            color: "#374151"
-                                        }
-
-                                        Text {
-                                            Layout.preferredWidth: 120
-                                            horizontalAlignment: Text.AlignRight
-                                            verticalAlignment: Text.AlignVCenter
-                                            // Безпечний виклик підсумку по касі
-                                            text: (vw.model && typeof vw.model.getTotal === "function")
-                                                  ? vw.model.getTotal(section).toLocaleString(Qt.locale(), 'f', 0)
-                                                  : "0"
-                                            font { pixelSize: 13; bold: true }
-                                            color: "#1F2937"
-                                        }
-                                    }
-                                }*/
                 function humanDate(vdate) {
                     if (!vdate) return "";
 
@@ -598,16 +564,6 @@ Window {
                         return checkDate.toLocaleDateString("uk-UA", { month: "short", day: "numeric" });
                     }
                 }
- /*               function humanDate(vdate) {
-                    var vtmp = Date()
-                    var vdiff = Math.floor(((new Date().getTime())-(new Date(String(vdate).substring(0,10)).getTime()))/(1000*60*60*24))
-                    if (vdiff === 0) { return vdate.substring(11,16) // Qt.formatDate(new Date(vdate), 'hh:mm')
-                    } else if (vdiff === 1) { return 'вч '+vdate.substring(11,16)  //Qt.formatDate(new Date(vdate), 'вч hh:mm')
-                    // } else if (vdiff < 8) { return Math.floor(((new Date().getTime())-(new Date(String(vdate).substring(0,10)).getTime()))/(1000*60*60*24))+' дн.'
-                    } else if (vdiff < 360) { return Qt.formatDate(new Date(vdate), 'dd MMM')
-                    } else { return Qt.formatDate(new Date(vdate), 'MMM yy');  }
-
-                } */
             }
 
         }

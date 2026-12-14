@@ -288,7 +288,7 @@ Window {
             readonly property bool isTrade: model.isTrade !== undefined ? model.isTrade : (Number(model.eqamount || 0) !== 0)
             // Розрахунок ціни за одиницю товару
             readonly property real dcmPrice: Number(model.eqamount || 0) / Number(model.amount || 1)
-
+            readonly property bool tmVisible: !rootDlg.ListView.view.section.property
             // Інтерактивна зона кліку (перенесена на самий низ для правильної обробки Z-індексів)
             MouseArea {
                 anchors.fill: parent
@@ -401,6 +401,17 @@ Window {
 
                         // Форматуємо кількість відповідно до точності одиниці виміру товару з бази
                         text: Math.abs(Number(model.amount || 0)).toLocaleString(Qt.locale(), 'f', Number(model.unitprec ?? 2))
+                    }
+                    ColumnLayout{
+                        visible: rootDlg.tmVisible
+                        spacing: 0
+                        Text{
+                            text: model.tm.substring(11,16)
+                        }
+                        Text{
+                            font.pixelSize: 9
+                            text:model.tm.substring(0,10)
+                        }
                     }
                 }
             }
