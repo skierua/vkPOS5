@@ -37,6 +37,40 @@ function isValidDateString(str) {
     // );
 }
 
+// This treats months as calendar buckets (e.g., Jan 31 to Feb 1 is 1 month apart;
+// Jan 2026 to Apr 2026 is 3 months apart):
+function monthDiff(d1, d2) {
+    const a = new Date(d1);
+    const b = new Date(d2);
+
+    return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+}
+
+function toIsoDate(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`; // e.g., "2027-01-01"
+}
+
+function monthFromDate(tm){
+    // console.log("common.js#8eu ", tm)
+    // if (!isValidDateString) return "";
+    const dict = ["Січ","Лют","Бер","Кві","Тра","Чер","Лип","Сер","Вер","Жов","Лис","Гру",]
+    const m = tm.getMonth();
+    if (m > 0 && m <= dict.length) return dict[m];
+    return "";
+}
+
+function monthFromIso(tm){
+    if (!isValidDateString) return "";
+    const dict = ["Січ","Лют","Бер","Кві","Тра","Чер","Лип","Сер","Вер","Жов","Лис","Гру",]
+    const dVal = tm.substring(0,10);
+    const [y,m,d] = dVal.split("-");
+    if (m > 0 && m <= dict.length) return dict[m-1];
+    return "";
+}
+
 function isAtclAllowed(atcl, flt){
     // console.info("II:#872 common.js", flt, JSON.stringify(atcl));
     if (!flt || flt === "") return true;
@@ -106,6 +140,7 @@ function formatPriceTag_unit(rawPrice, rawUnit, locale = Qt.locale()) {
         isZero: false
     };
 }
+
 // QML object stringify
 function safeStringify(obj) {
     const seen = new WeakSet();

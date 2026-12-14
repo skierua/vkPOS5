@@ -353,7 +353,7 @@ function addNew(model, row, idx){
         , "isTrade": isTrade
         , "cdtacntname": row.cdtacntname
         , "flt": row.flt
-        ,
+        ,"tm": row.dcmtime
     };
     if (idxVal === model.count) model.append(dcm)
     else model.insert(idx, dcm);

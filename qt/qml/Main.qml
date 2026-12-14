@@ -132,6 +132,7 @@ ApplicationWindow {
                         winBalanceAction,
                         actionArticle,
                         actionPrice,
+                        actionStatistic,
                         winClientAction,
                         winRateAction,
                         // winArticleAction,
@@ -965,6 +966,45 @@ ApplicationWindow {
     }
 
     Action {
+        id: actionStatistic
+        // property int allowed: 1
+        text: qsTr("Статистика")
+        onTriggered: {
+            // closeChildWindow()
+
+            for (let i =0; i < compContainer.count; ++i ) {
+                if (compContainer.contentChildren[i].codeid === "statistic") {
+                    compContainer.currentIndex = i
+                    return
+                }
+            }
+            const component = Qt.createComponent("Statistic.qml");
+            if (component.status === Component.Ready) {
+                const newObj = component.createObject(compContainer, { dbDriver: Db })
+                newObj.vkEvent.connect( (id, param) => {
+                    if (id === 'info') {
+                        logView.info(`${param ?? "Unknown info"}`)
+                    } else if (id === 'warning') {
+                        logView.warn(`${param ?? "Unknown warning"}`)
+                    } else if (id === 'error') {
+                        logView.error(`${param ?? "Unknown error"}`)
+                    } else if (id === 'titleChanged') {
+                        headerTitle.text = param;
+                    } else {
+                        logView.warn("[Statistic] Bad event", 1)
+                    }
+                })
+                compContainer.currentIndex = compContainer.count - 1;
+
+            } else {
+                logView.error("Помилка завантаження Statistic.qml:" + component.errorString(), 0 );
+            }
+
+
+        }
+    }
+
+    Action {
         id: winShiftAction
         text: qsTr("Зміна")
 
@@ -1500,16 +1540,25 @@ ApplicationWindow {
         DrawerItem {
             id: drawer2RightItem
             dbDriver: Db
+            modeid: root.modeid
             anchors.fill: parent
 
             onVkEvent: (id, param) => {
-               const uiBridge = {
-                   crntComp: compContainer.currentItem,
-                   warn: (str) => logView.warn(str),
-                   error: (str) => logView.error(str),
-                    closeDrawer: () => drawer2Right.close(),
-               };
-                JS.handleDrawerEvent(Db, id, param, uiBridge);
+                           if (id === "rowDoubleClicked"){
+                               const uiBridge = {
+                                   crntComp: compContainer.currentItem,
+                                   warn: (str) => logView.warn(str),
+                                   error: (str) => logView.error(str),
+                                    closeDrawer: () => drawer2Right.close(),
+                               };
+                                JS.handleDrawerEvent(Db, id, param, uiBridge);
+                           } else if (id === "info"){
+                               logView.info(`${param ?? "Unknown info"}`);
+                           } else if (id === "warn"){
+                               logView.warn(`[Drawer] ${param ?? "Unknown warning"}`);
+                           } else if (id === "error"){
+                               logView.error(`[Drawer] ${param ?? "Unknown error"}`);
+                           } else logView.warn("[Drawer] Unknown event");
             }
         }
     }

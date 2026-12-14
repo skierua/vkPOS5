@@ -9,8 +9,11 @@ Item {
     width: 320
     height: 500
     property var dbDriver                 // Драйвер бази даних (C++)
+    property int modeid: 3    // 2 kantor, 1 shop
+    property bool isProcessing: false
 
     signal vkEvent(string id, var param)
+
 
     onVisibleChanged: {
         if (visible) {
@@ -23,53 +26,98 @@ Item {
         }
     }
 
-    // ModelDrawer {
-    //     id: drawerModel
-    // }
+    function loadData(mode){
+        if (!root.dbDriver) return;
+        root.isProcessing = true;
+
+        JS.load(dbDriver, mode)
+        .then(() => {
+            const viewData = JS.filterData(vw.model);
+            // root.folderCount = viewData.folderCount
+            // root.atclCount = viewData.atclCount
+          })
+        .catch( (msg) => {
+                   vkEvent('error', "[Drawer] " + msg)
+               })
+        .finally(() => root.isProcessing = false );
+
+    }
+
+    function loadProfit(){
+        if (!root.dbDriver) return;
+        root.isProcessing = true;
+
+        JS.loadProfit(dbDriver)
+        .then(() => {
+            const viewData = JS.filterData(vw.model);
+          })
+        .catch( (msg) => {
+                   vkEvent('error', "[Drawer] " + msg)
+               })
+        .finally(() => root.isProcessing = false );
+
+    }
 
     // --- Блок логічних дій (Actions) з виправленим очищенням потрібного ID поля ---
     Action {
         id: viewCashAction
-        text: "Каса"
+        text: "₴"    // "Каса"
         onTriggered: {
             dataFilter.text = "";
             vw.section.property = "bind";
-            JS.load(dbDriver, vw.model, ["30"], 3);
+            loadData("cash");
+            // JS.load(dbDriver, vw.model, ["30"], 3);
         }
     }
 
     Action {
         id: viewDebtAction
-        text: "Дебітори"
+        text: "Dbt"// "Дебітори"
         onTriggered: {
             dataFilter.text = "";
             vw.section.property = "";
-            JS.load(dbDriver, vw.model, ["36", "38", "42"], 3, true);
+            loadData("debt");
+            // JS.load(dbDriver, vw.model, ["36", "38", "42"], 3, true);
         }
     }
 
     Action {
         id: viewTradeAction
-        text: "TRADE"
+        text: "📈"  //"TRADE"
         onTriggered: {
             dataFilter.text = "";
             vw.section.property = "bind";
-            JS.load(dbDriver, vw.model, ["35"], 3, true);
+            loadData("trade");
+            // JS.load(dbDriver, vw.model, ["35"], 3, true);
         }
     }
 
     Action {
-        id: viewArticleAction
-        text: "Товар"
+        id: viewStockAction
+        enabled: (root.modeid&1) === 1
+        text: "Stock"
         onTriggered: {
             dataFilter.text = "";
-            vw.section.property = "";
-            JS.load(dbDriver, vw.model, ["3000"], 4, false);
+            vw.section.property = "bind";
+            loadData("stock");
+            // JS.load(dbDriver, vw.model, ["3000"], 4, false);
+        }
+    }
+    Action {
+        id: viewTradeAtclAction
+        enabled: (root.modeid&1) === 1
+        text: "📦TRADE"
+        onTriggered: {
+            dataFilter.text = "";
+            vw.section.property = "bind";
+            loadData("trade_atcl");
+            // JS.load(dbDriver, vw.model, ["35"], 3, true);
         }
     }
 
     Action {
         id: viewDeffectiveAction
+        enabled: false
         text: "Брак"
         onTriggered: {
             dataFilter.text = "";
@@ -80,11 +128,11 @@ Item {
 
     Action {
         id: viewProfitAction
-        text: "Profit"
+        text: "Prf"
         onTriggered: {
             dataFilter.text = "";
             vw.section.property = "bind";
-            JS.loadProfit(dbDriver, vw.model);
+            loadProfit();
         }
     }
 
@@ -96,16 +144,46 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
-/*            Label {
-                text: "📈"
-                // text: "📈 Звіти та залишки"
-                font.pixelSize: 16
-                font.bold: true
-                color: "#263238"
-                Layout.fillWidth: true
-                Layout.bottomMargin: 2
-            }*/
-            Button {
+            UIBtn{
+                Layout.preferredHeight: 48
+                Layout.minimumWidth: 36
+                action: viewCashAction
+                ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("Каса"); }
+            }
+            UIBtn{
+                Layout.preferredHeight: 48
+                Layout.minimumWidth: 36
+                action: viewStockAction
+                visible: viewStockAction.enabled
+                ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("Товари в магазині"); }
+            }
+            UIBtn{
+                Layout.preferredHeight: 48
+                Layout.minimumWidth: 36
+                action: viewTradeAction
+                ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("TRADE"); }
+            }
+            UIBtn{
+                Layout.preferredHeight: 48
+                Layout.minimumWidth: 36
+                action: viewTradeAtclAction
+                visible: viewTradeAtclAction.enabled
+                ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("Товари куплені"); }
+            }
+            UIBtn{
+                Layout.preferredHeight: 48
+                Layout.minimumWidth: 36
+                action: viewDebtAction
+                ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("Борги, депозити"); }
+            }
+            UIBtn{
+                Layout.preferredHeight: 48
+                Layout.minimumWidth: 36
+                action: viewProfitAction
+                ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("Доходи(торгові)"); }
+            }
+
+ /*           Button {
                 id: btnViewCash
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
@@ -183,7 +261,7 @@ Item {
                 Layout.preferredWidth: 48
                 Layout.preferredHeight: 48
                 Layout.alignment: Qt.AlignVCenter
-                action: viewArticleAction
+                action: viewStockAction
 
                 background: Rectangle {
                     color: btnViewArticle.pressed ? "#cfd8dc" : (btnViewArticle.hovered ? "#e2e8f0" : "#eceff1")
@@ -192,7 +270,31 @@ Item {
                     border.width: 1
                 }
                 contentItem: Text {
-                    text: "📦"
+                    text: "📦Товар"
+                    font.pixelSize: 20
+                    font.bold: true
+                    color: "#455a64"
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                hoverEnabled: true
+                ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("Товари"); }
+            }
+            Button {
+                id: btnViewTradeArticle
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                Layout.alignment: Qt.AlignVCenter
+                action: viewTradeAtclAction
+
+                background: Rectangle {
+                    color: btnViewArticle.pressed ? "#cfd8dc" : (btnViewArticle.hovered ? "#e2e8f0" : "#eceff1")
+                    radius: 8
+                    border.color: "#b0bec5"
+                    border.width: 1
+                }
+                contentItem: Text {
+                    text: "📦 TRADE"
                     font.pixelSize: 20
                     font.bold: true
                     color: "#455a64"
@@ -226,8 +328,9 @@ Item {
                 hoverEnabled: true
                 ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("Доходи(торгові)"); }
             }
-
+*/
         }
+
 
         ListView {
             id: vw
@@ -396,6 +499,13 @@ Item {
 
         }
     }
+    // Блокувальник інтерфейсу під час транзакцій
+    Rectangle {
+        anchors.fill: parent; color: "#60ffffff"; visible: root.isProcessing
+        BusyIndicator { anchors.centerIn: parent; running: root.isProcessing }
+        MouseArea { anchors.fill: parent }
+    }
+
 }
 
 

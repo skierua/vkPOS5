@@ -6,8 +6,9 @@
  * @param {Object} db - C++ драйвер бази даних
  */
 function initDatabase(db) {
-    if (!db) return;
+    if (!db) return false;
 
+    let ok = true;
     // 1. Зчитуємо поточну системну версію заголовка файлу
     let currentVersion = 0;
     const versionResult = db.dbSelectRows("PRAGMA user_version;",[]);
@@ -20,6 +21,25 @@ function initDatabase(db) {
 
     // --- КРОК 1: Базова ініціалізація (Якщо база абсолютно нова: v0 -> v1) ---
     if (currentVersion < 1) {
+            console.log("[Migration] Пробуємо стару версію бази даних...");
+            const version145Result = db.dbSelectRows("SELECT dbversion FROM settings;", []);
+            console.log("[Migration] Стара версія бази даних: " + JSON.stringify(version145Result));
+            if (ok && version145Result.length > 0) {
+
+                const oldVersion = String(version145Result[0].dbversion || "");
+                    console.log("[Migration] Поточна системна версія бази даних: " + oldVersion);
+                if (oldVersion === "14.5") {
+                        ok &= to_v146(db);
+                        if (ok) {
+                                currentVersion = 146;
+                                console.log("[Migration] Migration to version 14.6 completed");
+                        } else {
+                                console.log("[Migration] Migration to version 14.6 failed");
+                                return ok;
+                        }
+                }
+            }
+
         console.log("[Migration] Створення базових таблиць каси...");
 
         // Таблиця кратності пакувань (з нашого найпершого кроку)
@@ -38,17 +58,19 @@ function initDatabase(db) {
 
     // --- КРОК 2: Додавання нових фінансових модулів (v1 -> v147) ---
     // Якщо ви додаєте велике оновлення з налаштуваннями REST, РРО та Рахунків:
-    if (currentVersion < 147) {
+    if (ok && currentVersion < 147) {
         console.log("[Migration] Оновлення структури до версії 147 (Додавання шлюзів REST та РРО)...");
-        to_v147(db);
+        ok &= to_v147(db);
         console.log("[Migration] Структуру бази даних успішно оновлено до версії 147!");
     }
 
-    manageIndexes(db);
+    if (ok) ok &= manageIndexes(db);
 
+        return ok;
 }
 
 function manageIndexes(db){
+        let ok = false;
     try {
         db.dbSelectRowsJSON("PRAGMA foreign_keys = OFF;");
 
@@ -73,6 +95,7 @@ function manageIndexes(db){
 
         // Піднімаємо версію в заголовку SQLite до 147
         db.dbSelectRowsJSON("PRAGMA user_version = 147;");
+            ok = true;
         console.log("[Migration] Індекси успішно створені");
     } catch (error) {
         console.error("[Migration] Критична помилка створення індексів: " + String(error));
@@ -81,10 +104,11 @@ function manageIndexes(db){
         // Обов'язково повертаємо контроль цілісності зв'язків назад
         db.dbSelectRowsJSON("PRAGMA foreign_keys = ON;");
     }
-
+        return ok;
 }
 
 function to_v147(db){
+        let ok = false;
     try {
         // Тимчасово вимикаємо зовнішні ключі для безпечної перебудови зв'язків таблиць
         db.dbSelectRowsJSON("PRAGMA foreign_keys = OFF;");
@@ -284,6 +308,7 @@ function to_v147(db){
 
         // Піднімаємо версію в заголовку SQLite до 147
         db.dbSelectRowsJSON("PRAGMA user_version = 147;");
+        ok = true;
         console.log("[Migration] Базу даних успішно модернізовано до версії 147");
     } catch (error) {
         console.error("[Migration] Критична помилка міграції: " + String(error));
@@ -292,5 +317,93 @@ function to_v147(db){
         // Обов'язково повертаємо контроль цілісності зв'язків назад
         db.dbSelectRowsJSON("PRAGMA foreign_keys = ON;");
     }
-
+        return ok;
 }
+
+function to_v146(db){
+        let ok = false;
+    try {
+        db.dbSelectRows("PRAGMA foreign_keys = OFF;", []);
+
+        // Відкриваємо фінансову транзакцію безпеки
+        db.dbSelectRows("BEGIN TRANSACTION;", []);
+
+        db.dbSelectRows(`CREATE TABLE IF NOT EXISTS  cashier(
+                code text,
+                note text,
+                psw text default '',
+            CONSTRAINT unique_code UNIQUE ( code ) );`,
+                        []);
+
+        db.dbSelectRows("alter table shift add column cshr text default '';", []);
+
+        db.dbSelectRows("alter table settings add column acnts text default '';", []);
+        db.dbSelectRows(`update settings set acnts='{ "cash":"3000", "incas":"3003", "trade":"3500", "bulk":"3501",  "profit":"3607-55" }';`, []);
+
+        db.dbSelectRows(`update acnt
+                        set acntno = trade.nano
+                        from (select eqid, 'eqvl.' || acntrade.acntno ||'/'|| acntrade.article as nano from acntrade) as trade
+                        where acnt.id=trade.eqid;`,
+                        []);
+        db.dbSelectRows(`update acnt
+                        set acntno = trade.nano
+                        from (select rsltid, 'rslt.' || acntrade.acntno ||'/'|| acntrade.article as nano from acntrade) as trade
+                        where acnt.id=trade.rsltid;`, []);
+
+        db.dbSelectRows("DROP TRIGGER t_acntrade_ad;", []);
+        db.dbSelectRows(`CREATE TRIGGER t_acntrade_ad after delete on acntrade
+                    begin
+                    delete from acnt where id = coalesce(old.eqid,0);
+                    delete from acnt where id = coalesce(old.rsltid,0);
+                    end;`,
+                    []);
+
+        db.dbSelectRows("DROP TRIGGER t_acntrade_ai;", []);
+        db.dbSelectRows(`CREATE TRIGGER t_acntrade_ai after insert on acntrade
+                    begin
+                    update acntrade set eqid = new.pkey+1, rsltid = new.pkey+2 where pkey = new.pkey;
+                    insert into acnt (id, acntno, item) values (new.pkey, new.acntno, new.article);
+                    insert into acnt (id, acntno) values (new.eqid, 'eqvl.'|| new.acntno || '/' || new.article);
+                    insert into acnt (id, acntno) values (new.rsltid, 'rslt.'|| new.acntno || '/' || new.article);
+                    end;`,
+                    []);
+
+        db.dbSelectRows("update item set itemnote='0' where pkey='980';", []);
+        db.dbSelectRows("update item set itemnote='10' where pkey='840';", []);
+        db.dbSelectRows("update item set itemnote='15' where pkey='978';", []);
+        db.dbSelectRows("update item set itemnote='20' where pkey='985';", []);
+        db.dbSelectRows("update item set itemnote='23' where pkey='203';", []);
+        db.dbSelectRows("update item set itemnote='26' where pkey='826';", []);
+        db.dbSelectRows("update item set itemnote='52' where pkey='124';", []);
+        db.dbSelectRows("update item set itemnote='54' where pkey='756';", []);
+        db.dbSelectRows("update item set itemnote='56' where pkey='036';", []);
+        db.dbSelectRows("update item set itemnote='58' where pkey='752';", []);
+        db.dbSelectRows("update item set itemnote='60' where pkey='578';", []);
+        db.dbSelectRows("update item set itemnote='62' where pkey='208';", []);
+        db.dbSelectRows("update item set itemnote='72' where pkey='348';", []);
+        db.dbSelectRows("update item set itemnote='74' where pkey='975';", []);
+        db.dbSelectRows("update item set itemnote='75' where pkey='946';", []);
+        db.dbSelectRows("update item set itemnote='76' where pkey='949';", []);
+        db.dbSelectRows("update item set itemnote='78' where pkey='156';", []);
+        db.dbSelectRows("update item set itemnote='80' where pkey='392';", []);
+
+        db.dbSelectRows("update settings set dbversion = '14.6';", []);
+
+        // Фіксуємо транзакцію в заголовок файлу
+        db.dbSelectRows("COMMIT;", []);
+
+        // Піднімаємо версію в заголовку SQLite до 146
+        db.dbSelectRows("PRAGMA user_version = 146;", []);
+            ok = true;
+        console.log("[Migration] Базу даних успішно модернізовано до версії 146");
+    } catch (error) {
+        console.error("[Migration] Критична помилка міграції: " + String(error));
+        db.dbSelectRows("ROLLBACK;", []);
+    } finally {
+        // Обов'язково повертаємо контроль цілісності зв'язків назад
+        db.dbSelectRows("PRAGMA foreign_keys = ON;", []);
+    }
+        return ok;
+}
+
+

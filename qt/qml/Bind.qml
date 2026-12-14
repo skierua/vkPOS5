@@ -81,7 +81,10 @@ Item {
     }
         ]
 
-    function textForMenu() { return `${root.title} (${root.totalPmnt}грн/${bindModel.count})`; }
+    function textForMenu() {
+        const pmnt = Math.round(100 * root.totalPmnt) / 100;
+        return `${root.title} (${pmnt}грн/${bindModel.count})`;
+    }
 
     Action {
         id: tranAutoPrn

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(vkPOS5
-    VERSION 3.39
+    VERSION 3.40
     LANGUAGES CXX)
 
 
@@ -72,6 +72,7 @@ set(JS_FILES
     qt/qml/js/dcmview.js
     qt/qml/js/rate.js
     qt/qml/js/shift.js
+    qt/qml/js/statistic.js
     qt/qml/UIBtn.qml
     qt/qml/UITextField.qml
     qt/qml/UIFindEdit.qml
@@ -123,7 +124,7 @@ qt_add_qml_module(appvkPOS5
         qt/qml/Price.qml
         qt/qml/Rate.qml
         qt/qml/Shift.qml
-        qt/qml/Stat.qml
+        qt/qml/Statistic.qml
         qt/qml/WizardCash.qml
         qt/qml/TaxService.qml
         ${JS_FILES}
