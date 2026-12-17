@@ -20,6 +20,19 @@ FROM acnt
     LEFT JOIN balname ON (substr(acntno,1,2) = bal)
 `;
 
+// statistic.js
+const SQL_AMNT_STMT = `
+SELECT
+    id,
+    acntno,
+    coalesce(item, '') itemid,
+    (beginamnt+turndbt-turncdt) as total,
+    coalesce(turndbt, '') income,
+    coalesce(turncdt, '') outcome
+FROM acnt
+`;
+
+
 function buildWhereClause(conditionsArray) {
     if (!conditionsArray || conditionsArray.length === 0) {
         return "";

@@ -54,11 +54,11 @@ function toIsoDate(d) {
 }
 
 function monthFromDate(tm){
-    // console.log("common.js#8eu ", tm)
     // if (!isValidDateString) return "";
     const dict = ["Січ","Лют","Бер","Кві","Тра","Чер","Лип","Сер","Вер","Жов","Лис","Гру",]
     const m = tm.getMonth();
-    if (m > 0 && m <= dict.length) return dict[m];
+    // console.log("common.js#8eu ", m, tm)
+    if (m >= 0 && m < dict.length) return dict[m];
     return "";
 }
 

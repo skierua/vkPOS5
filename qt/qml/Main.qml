@@ -117,7 +117,8 @@ ApplicationWindow {
                 icon.name: "format-list-bulleted"
                 icon.width: 18
                 icon.height: 18
-                onClicked: naviMenu_dynamic.popup()
+                // onClicked: naviMenu_dynamic.popup()
+                onClicked: naviMenu.popup(this, 0, height)
 
                 Menu {
                     id: naviMenu_dynamic
@@ -272,26 +273,23 @@ ApplicationWindow {
                         // icon.source: "qrc:/icon/filter.svg"
                         onTriggered: naviMenu.close()
                     }
-                    MenuItem {
-                        action: winBalanceAction
-                        // icon.source: "qrc:/icon/account.svg"
-                        onTriggered: naviMenu.close()
+                    Menu{
+                        enabled: (root.modeid & 1) === 1
+                        title: "Магазин"
+                        MenuItem { action: winBalanceAction; onTriggered: naviMenu.close(); }
+                        MenuItem { action: actionArticle; onTriggered: naviMenu.close(); }
+                        MenuItem { action: actionPrice; onTriggered: naviMenu.close(); }
+                        MenuItem { action: actionStatistic; onTriggered: naviMenu.close(); }
                     }
-                    MenuItem {
-                        action: winClientAction
-                        // icon.source: "qrc:/icon/find.svg"
-                        onTriggered: naviMenu.close()
+
+                    Menu{
+                        enabled: (root.modeid & 2) === 2
+                        title: "Кантор"
+                        MenuItem { action: winRateAction; onTriggered: naviMenu.close(); }
                     }
-                    MenuItem {
-                        action: winRateAction
-                        // icon.source: "qrc:/icon/reload.svg"
-                        onTriggered: naviMenu.close()
-                    }
-                    MenuItem {
-                        action: winShiftAction
-                        // icon.source: "qrc:/icon/drawer.svg"
-                        onTriggered: naviMenu.close()
-                    }
+                    MenuItem { action: winClientAction; onTriggered: naviMenu.close(); }
+                    MenuSeparator { topPadding: 2; bottomPadding: 2 }
+                    MenuItem{ action: winShiftAction; onTriggered: naviMenu.close(); }
 
                     MenuSeparator { topPadding: 2; bottomPadding: 2 }
 
@@ -302,38 +300,13 @@ ApplicationWindow {
                         id: serviceMenu
                         title: qsTr("Сервіс")
 
-                        MenuItem {
-                            action: winCashWizardAction
-                            onTriggered: naviMenu.close()
-                        }
+                        MenuItem { action: winCashWizardAction; onTriggered: naviMenu.close(); }
                         MenuSeparator { topPadding: 1; bottomPadding: 1 }
-
-                        // MenuItem {
-                        //     action: winTaxServiceAction
-                        //     onTriggered: naviMenu.close()
-                        // }
-                        // MenuItem {
-                        //     action: syncBalanceAction
-                        //     // icon.source: "qrc:/icon/undo.svg"
-                        //     onTriggered: naviMenu.close()
-                        // }
-                        MenuItem {
-                            action: changeDBAction
-                            // icon.source: "qrc:/icon/undo.svg"
-                            onTriggered: naviMenu.close()
-                        }
+                        MenuItem { action: winTaxServiceAction; onTriggered: naviMenu.close(); }
+                        MenuItem { action: changeDBAction; onTriggered: naviMenu.close(); }
                         MenuSeparator { topPadding: 1; bottomPadding: 1 }
-
-                        MenuItem {
-                            action: actionSetting
-                            // icon.source: "qrc:/icon/close.svg"
-                            onTriggered: naviMenu.close()
-                        }
+                        MenuItem { action: actionSetting; onTriggered: naviMenu.close(); }
                     }
-                    // MenuItem {
-                    //     action: testAction
-                    //     onTriggered: naviMenu.close()
-                    // }
 
                     MenuSeparator { topPadding: 2; bottomPadding: 2 }
 
@@ -480,7 +453,7 @@ ApplicationWindow {
                 flat: true
                 text: "⋮"
                 font.pixelSize: 16
-                onClicked: contextMenu.popup()
+                onClicked: contextMenu.popup(this, 0, height)
 
                 Menu {
                     id: batchMenu
@@ -724,7 +697,7 @@ ApplicationWindow {
         icon.source: "qrc:/icon/add.svg"
         icon.width: 14
         icon.height: 14
-        // enabled: (root.modeid & bindFactureAction.allowed)
+        enabled: (root.modeid & bindFactureAction.allowed) === bindFactureAction.allowed
         onTriggered: {
             const uiBridge = {
                 drawer: () => { drawer2Right.open(); },
@@ -931,7 +904,7 @@ ApplicationWindow {
         property int allowed: 1
         text: qsTr("Ціни товарів")
         onTriggered: {
-            closeChildWindow()
+            // closeChildWindow()
 
             for (let i =0; i < compContainer.count; ++i ) {
                 if (compContainer.contentChildren[i].codeid === "price") {
@@ -946,9 +919,9 @@ ApplicationWindow {
                     if (id === 'info') {
                         logView.info(`${param ?? "Unknown info"}`)
                     } else if (id === 'warning') {
-                        logView.warn(`${param ?? "Unknown warning"}`)
+                        logView.warn(`[Price] ${param ?? "Unknown warning"}`)
                     } else if (id === 'error') {
-                        logView.error(`${param ?? "Unknown error"}`)
+                        logView.error(`[Price] ${param ?? "Unknown error"}`)
                     } else if (id === 'titleChanged') {
                         headerTitle.text = param;
                     } else {
@@ -970,7 +943,6 @@ ApplicationWindow {
         // property int allowed: 1
         text: qsTr("Статистика")
         onTriggered: {
-            // closeChildWindow()
 
             for (let i =0; i < compContainer.count; ++i ) {
                 if (compContainer.contentChildren[i].codeid === "statistic") {
@@ -1028,15 +1000,6 @@ ApplicationWindow {
         }
     }
 
-/*    Action {
-        id: winStatAction
-        enabled: false
-        checkable: true
-        checked: statLoader.active
-        text: "Статистика"
-        onTriggered: { statLoader.active = checked; }
-    }*/
-
     Action {
         id: winRateAction
         text: qsTr("Курси валют")
@@ -1057,6 +1020,7 @@ ApplicationWindow {
     Action {
         id: winTaxServiceAction
         property int allowed: 1
+        enabled: (root.modeid & winTaxServiceAction.allowed) === winTaxServiceAction.allowed
         // enabled: false
         // checkable: true
         // checked: taxServiceLoader.active
@@ -1574,7 +1538,7 @@ ApplicationWindow {
             onCurrentIndexChanged: {
                 if (currentIndex < 0) return;
                 // console.log(`w98j#Main currentIndex=${currentIndex}`)
-                headerTitle.text = currentItem.title
+                headerTitle.text = currentItem.title    //currentItem.textForMenu() ?? currentItem.title
                 if (currentItem.codeid === "bind"){
                     setClientFromBind(currentItem.crntClient)
                     btnClient.visible = true;
