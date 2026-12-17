@@ -82,7 +82,7 @@ Item {
                 if (typeof vfilterEdit !== "undefined") vfilterEdit.text = "";
                 JS.filterData(priceModel, "");
             })
-            .catch( msg => vkEvent('error', '[Price] ' + msg))
+            .catch( msg => vkEvent('error', msg))
             .finally(() => {
                 rootItem.countPage = (JS && JS.PAGE_CAPACITY > 0)
                     ? Math.max(1, Math.ceil(JS.PROXY_ROW.length / JS.PAGE_CAPACITY))
@@ -155,7 +155,7 @@ Item {
         onTriggered: {
             const response = JS.printPricesQueue();
             if (!prnDriver) {
-                vkEvent('error', '[Price] Printer is mossing')
+                vkEvent('error', 'Printer is mossing')
                 return
             }
             if (response.baseQueue && response.baseQueue.length) {
@@ -192,7 +192,7 @@ Item {
                   vkEvent('info', `Успішно збережено позицій: ${savedCount}`);
               } else vkEvent('info', 'Nothing to do');
             })
-            .catch(e => vkEvent('error', '[Price] ' + e.message))
+            .catch(e => vkEvent('error', e.message))
             .finally(() => {
                 rootItem.isProcessing = false;
             });

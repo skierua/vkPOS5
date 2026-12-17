@@ -4,6 +4,21 @@
 */
 .import "config.js" as Conf
 
+// statistic.js
+const SQL_ACNT_STMT = `
+    SELECT
+        acntno,
+        coalesce(client, '') clid,
+        coalesce(clchar, '') AS clname,
+        acntnote AS note,
+        mask,
+        acntbal.trade AS trade,
+        balname as name
+    FROM acntbal
+    LEFT JOIN client ON (pkey=client)
+    LEFT JOIN balname ON (substr(acntno,1,2)=bal)
+`;
+
 const DfltAcnt = ( () => {
     let dfltAcnts = null;
     let dfltCashAcnt = null;

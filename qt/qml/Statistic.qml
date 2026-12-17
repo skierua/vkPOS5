@@ -9,30 +9,86 @@ Item {
     width: 1200
     height: 700
     property string title: "Статистика"
+    property string subtitle: ""
     property string codeid: "statistic"
     property int folderCount: 0
     property int atclCount: 0
 
     property var dbDriver: null
     onDbDriverChanged: {
-        loadData();
+        actionProfit.trigger();
     }
     property var grandTotals: [];
 
     property bool isProcessing: false
     property int countPage: 1
 
+    property string dataMode: "profit"  // profit* | amnt | eq
+
+    property string periodMode: "1"
+    // onPeriodModeChanged: loadData()
+
+    property string tradeAcnt: ""
+    // onTradeAcntChanged: loadData()
+
+    property list<Action> vkContextActions: [
+        actionProfit,
+        actionAmnt,
+        actionEq,
+        actionShowSection,
+    ]
+
+    // property list<Action> vkBatchActions: [
+    //     actionCrntMonth,
+    //     actionLast3Month,
+    //     actionLast6Month,
+    //     actionStartOfYear,
+    // ]
+
     signal vkEvent(string id, var param)
 
-    function textForMenu() { return root.title; }
+    function textForMenu() { return `${root.title} [${root.subtitle}]`; }
 
     function loadData(){
         if (!root.dbDriver) return;
         root.isProcessing = true;
+        vfilterEdit.text = "";
+        const dateBase = new Date();
+        const year = dateBase.getUTCFullYear();
+        const month = dateBase.getUTCMonth(); // 0-indexed (0 = Jan, 11 = Dec)
+        const dateFin = new Date(0);
+        dateFin.setUTCFullYear(year, month + 1, 1);
+        dateFin.setUTCHours(0, 0, 0, 0);
+        const dateSta = new Date(0);
+        dateSta.setUTCFullYear(year, month, 1);
+        dateSta.setUTCHours(0, 0, 0, 0);
+        const mCount = parseInt(periodMode) || 0;
+        // if (periodMode === "last3Month") dateSta.setUTCFullYear(year, month - 3 +1, 1);
+        // else if (periodMode === "last6Month") dateSta.setUTCFullYear(year, month - 6 +1, 1);
+        // else if (periodMode === "startOfYear") dateSta.setUTCFullYear(year, 0, 1);
+        dateSta.setUTCFullYear(year, month - mCount +1, 1);
+        // console.log("Statistic.qml#78o",
+        //             periodMode, mCount,
+        //             dateSta.toISOString(),  //.substring(0,10),
+        //             dateFin.toISOString(),  //.split('T')[0],
+        //             );
 
-        JS.load(dbDriver, new Date())
+        JS.load(dbDriver, dateSta, dateFin, root.dataMode)
         .then(() => {
             dataModel.clear();
+            btnTradeAcnt.enabled = false
+          if (JS.TRADE_ACNT_ROW.length){
+              tradeAcnt = JS.TRADE_ACNT_ROW.length ? JS.TRADE_ACNT_ROW[0].id : "";
+                      btnTradeAcnt.text = JS.TRADE_ACNT_ROW[0].name;
+              if (JS.TRADE_ACNT_ROW.length > 1){
+                btnTradeAcnt.enabled = true
+                  // btnTradeAcnt.text = JS.TRADE_ACNT_ROW.length ? JS.TRADE_ACNT_ROW[0].name : "";
+              }/* else btnTradeAcnt.text = ""*/
+
+          } else tradeAcnt = "";
+
+            // const t = JS.TRADE_ACNT_ROW.length ? JS.TRADE_ACNT_ROW[0].name : "";
+            // console.log("Statistic.qml#te5", JS.TRADE_ACNT_ROW.length, t);
             populateData();
           })
         .catch( (msg) => {
@@ -42,14 +98,14 @@ Item {
 
     }
 
-    function populateData(filter = ""){
-        JS.filterData(dataModel, filter);
+    function populateData(){
+        const filter = vfilterEdit.text.trim();
+        JS.filterData(dataModel, filter, actionShowSection.checked, tradeAcnt);
         root.grandTotals = JS.GRAND_TOTAL.map(item => ({ name: item.name, amnt: item.amnt }));            // root.folderCount = viewData.folderCount
         root.countPage = (JS && JS.PAGE_CAPACITY > 0)
             ? Math.max(1, Math.ceil(JS.PROXY_ROW.length / JS.PAGE_CAPACITY))
             : 1;
         if (typeof vcrntEdit !== "undefined") vcrntEdit.text = "1";
-        // vkEvent('titleChanged', textForMenu());
     }
 
     function goToPage(pageNum) {
@@ -62,6 +118,88 @@ Item {
         vcrntEdit.text = String(target);
         JS?.populate?.(dataModel, target);
     }
+
+    Action {
+        id: actionShowSection
+        text: qsTr("Групувати")
+        checkable: true
+        checked: true
+        onTriggered: {
+            dataModel.clear();
+            if (!!vw) vw.section.property = (checked ? "bind" : "");
+            populateData();
+        }
+    }
+
+    Action {
+        id: actionProfit
+        text: "Дохід"
+        onTriggered: {
+            root.dataMode = "profit"
+            root.subtitle = actionProfit.text
+            loadData();
+            vkEvent('titleChanged', textForMenu());
+        }
+    }
+
+    Action {
+        id: actionAmnt
+        text: "Продаж к-сть"
+        onTriggered: {
+            root.dataMode = "amnt"
+            root.subtitle = actionAmnt.text
+            loadData();
+            vkEvent('titleChanged', textForMenu());
+        }
+    }
+
+    Action {
+        id: actionEq
+        text: "Продаж виручка"
+        onTriggered: {
+            root.dataMode = "eq"
+            root.subtitle = actionEq.text
+            loadData();
+            vkEvent('titleChanged', textForMenu());
+        }
+    }
+
+/*    Action {
+        id: actionCrntMonth
+        property string code: "crntMonth"
+        checkable: true
+        checked: periodMode === actionCrntMonth.code
+        text: qsTr("current month")
+        onTriggered: periodMode = actionCrntMonth.code;
+    }
+
+    Action {
+        id: actionLast3Month
+        property string code: "last3Month"
+        checkable: true
+        checked: periodMode === actionLast3Month.code
+        text: qsTr("last 3 months")
+        onTriggered: periodMode = actionLast3Month.code;
+    }
+
+    Action {
+        id: actionLast6Month
+        property string code: "last6Month"
+        checkable: true
+        checked: periodMode === actionLast6Month.code
+        text: qsTr("last 6 months")
+        onTriggered: periodMode = actionLast6Month.code;
+    }
+
+    Action {
+        id: actionStartOfYear
+        property string code: "startOfYear"
+        checkable: true
+        checked: periodMode === actionStartOfYear.code
+        text: qsTr("start of year")
+        onTriggered: periodMode = actionStartOfYear.code;
+    }
+*/
 
     Action {
         id: previousAction
@@ -135,6 +273,16 @@ Item {
                         anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
                         text: qsTr("НАЗВА")
                         font { pixelSize: 11; bold: true; letterSpacing: 0.5 }
+                        color: "#64748B"
+                    }
+                }
+                Item {
+                    Layout.preferredWidth: 80
+                    Layout.fillHeight: true
+                    Label {
+                        anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+                        text: qsTr("TRADE")
+                        font { pixelSize: 11;  bold: true; letterSpacing: 0.5}
                         color: "#64748B"
                     }
                 }
@@ -236,6 +384,9 @@ Item {
             required property string itemchar;
             required property real total;
             required property var amntListJson;
+            required property real remain
+            required property int prec
+
             Rectangle {
                 anchors.fill: parent
                 // Ефект «зебри»: підсвічуємо парні рядки для кращої Usability
@@ -275,6 +426,15 @@ Item {
                         font { pixelSize: 12; /*bold: true*/ }
                         color: "#1F2937"
                         verticalAlignment: Text.AlignVCenter
+                    }
+                    Text {
+                        Layout.preferredWidth: 80
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: Math.abs(remain).toLocaleString(Qt.locale(), 'f', prec);
+                        color: remain < 0 ? "#DC2626" : "#111827"
+                        font { pixelSize: 12; bold: true }
+                        clip: true
                     }
 
                     Text {
@@ -405,19 +565,6 @@ Item {
 
             ListView{
                 id: vw
-                // property string sortOrder: "id" // id | name | cost | datein | dateout
-                // onSortOrderChanged: {
-                //     // console.log(`II: Balance.qml/onSortOrderChanged sortOrder=${sortOrder}`)
-                //     vcrntEdit.text = vcrntEdit.validator.bottom;
-                //     const brige = {
-                //         order: sortOrder,
-                //         filter: vfilterEdit.text,
-                //         setPages: (v) => { balanceRoot.countPage = Number(v || 1);},
-                //      }
-                //     JS.setSortId(vw.model, brige)
-
-                // }
-
                 Layout.fillWidth: true; Layout.fillHeight: true
                 spacing: 1
                 clip: true
@@ -479,15 +626,36 @@ Item {
                     anchors.rightMargin: 12
                     spacing: 10
 
+                    UIBtn{
+                        id: btnTradeAcnt
+                        text: ""
+                        // visible: !!text
+                        onClicked: {
+                            selectPopup.jsdata.length = 0;
+                            selectPopup.jsdata.push(...JS.TRADE_ACNT_ROW);
+                            selectPopup.open();
+                        }
+                    }
+
+                    UIBtn{
+                        id: btnInterval
+                        text: parseInt(periodMode) !== 1 ? `за ${periodMode} міс.` : "поточний міс."
+                        // visible: !!text
+                        onClicked: {
+                            selIntervalPopup.open();
+                        }
+                    }
+
                     // Пошуковий фільтр
                     UIFindEdit {
                         id: vfilterEdit
-                        expanded: true
-                        Layout.fillWidth: true
+                        expanded: false
+                        // Layout.fillWidth: true
+                        Layout.preferredWidth: 80
                         Layout.preferredHeight: 32
-                        placeholderText: "🔍 Фільтр чеків..."
+                        // placeholderText: "🔍 Фільтр ..."
                         onAccepted: {
-                            populateData(text.trim())
+                            populateData()
                         }
                     }
 
@@ -547,4 +715,106 @@ Item {
             MouseArea { anchors.fill: parent }
         }
     }
+
+    UIPopupSelect{
+        id: selectPopup
+        // width: 360
+        height: 300     //editItemGroup.height * 0.85
+        x: (root.width - width) / 2
+        y: (root.height - height) / 2 // Центруємо також по вертикалі
+        onSelected: (code, id) => {
+            if (code === "tradeAcnt"){
+                root.tradeAcnt = id;
+                loadData()
+            } else {
+                vkEvent('warn', "selectPopup bad code, nothing to do")
+            }
+            selectPopup.close()
+
+        }
+    }
+
+    Popup {
+        id: selIntervalPopup
+        focus: true
+
+        onOpened: {
+            selIntervalTxt.text = '1'
+            selIntervalTxt.forceActiveFocus();
+            if (typeof selIntervalTxt.selectAll === "function") {
+                selIntervalTxt.selectAll();
+            }
+        }
+
+        // onClosed: if (typeof quitTimer !== "undefined")  quitTimer.start();
+        // Component.onCompleted: pupScanTxt.forceActiveFocus()
+        // Центруємо вікно на екрані каси
+        width: 380
+        height: 240
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+
+        modal: true
+        dim: true
+        closePolicy:  Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+            color: "#ffffff"
+            radius: 12
+            border.color: "#e5e7eb"
+            border.width: 1
+            // Легка преміальна тінь
+            Rectangle { anchors.fill: parent; anchors.margins: -2; color: "transparent"; border.color: "#0a000000"; border.width: 2; radius: 14; z: -1 }
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 20
+            spacing: 14
+            Label { text: "Фільтр даних"; font.pixelSize: 24 }
+            UITextField{
+                id: selIntervalTxt;
+                Layout.fillWidth: true;
+                validator: IntValidator { bottom: 1; top: 12 }
+                title: "За попередні Х місяців (1 за поточний):"
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Layout.preferredHeight: 40
+
+                UIBtn{
+                    id: selIntervalCancelBtn
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    text: "Скасувати";
+                    onClicked: selIntervalPopup.close()
+                }
+
+                UIBtn{
+                    id: selIntervalConfirmBtn
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    palette: enabled ? "blue" : ""
+                    text: "Завантажити";
+                    onClicked: {
+                        // const uiBridge = {mode: "dcmBased"}
+                        // const daysVal = parseInt(selIntervalTxt.text.trim());
+                        // if (!!daysVal) {
+                        //     const tm = new Date();
+                        //     tm.setDate(tm.getDate() - daysVal);
+                        //     const tmStr = tm.toISOString().split('T')[0];
+                        //     uiBridge.tm = tmStr;
+                        // }
+                        // rootItem.requestData = uiBridge;
+                        // rootItem.subtitle = uiBridge.tm !== undefined && uiBridge.tm !== "" ?
+                        //     `прихід з ${uiBridge.tm}` : "прихід за зміну"
+                        root.periodMode = Math.min(12,Math.max(1, parseInt(selIntervalTxt.text)));
+                        loadData();
+                        selIntervalPopup.close();
+                    }
+                }
+            }
+        }
+    }
+
 }
