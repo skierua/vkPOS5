@@ -21,7 +21,7 @@ Item {
         } else {
             // if (typeof drawerModel.clear === "function")
             vw.model.clear();
-            dataFilter.expanded = false;
+            // dataFilter.expanded = false;
             // dataFilter.text = "";
         }
     }
@@ -491,7 +491,8 @@ Item {
             // border.width: dataFilter.activeFocus ? 2 : 1
             UIFindEdit{
                 id: dataFilter
-                placeholderText: "🔍 Фільтрувати..."
+                expanded: true
+                // placeholderText: "🔍 Фільтрувати..."
                 // onTextChanged: JS.filterData(vw.model, text.trim())
                 onAccepted: JS.filterData(vw.model, text.trim())
                 onEditingFinished: JS.filterData(vw.model, text.trim())

@@ -318,6 +318,28 @@ function handleDrawerEvent(db, id, row, ui){
 
 }
 
+function handleBonusEvent(db, ui){
+    if (!ui) {
+        console.error("EE: ui brige missing");
+        return;
+    }
+    if (!db) {
+        console.error("EE: DB driver missing");
+        ui.error("DB driver missing")
+        return;
+    }
+    const acntno = ui.client?.bonusAcnt ?? ""
+    const bonusAmnt = Math.round(-100 * (ui.client?.bonusBalance ?? 0)) / 100;
+    // console.log("main.js#7eu", (ui.client?.bonusBalance ?? 0), bonusAmnt,  JSON.stringify(ui.client))
+    if (acntno !== ui.bind.crntAcnt.acntno ){
+        const acnt = LibAcnt.acntbal(db, acntno);
+        ui.bind.crntAcnt = acnt;
+        ui.warn("Змінено типовий рахунок")
+    }
+    ui.bind.newDcm("",  bonusAmnt, false);
+
+}
+
 function testAction_handled(db, ui){
 
 return;

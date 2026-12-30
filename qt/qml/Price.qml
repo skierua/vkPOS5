@@ -969,6 +969,21 @@ Item {
         id: selIntervalPopup
         focus: true
 
+        function confirmSelection() {
+            const uiBridge = {mode: "dcmBased"}
+            const daysVal = parseInt(selIntervalTxt.text.trim());
+            if (!!daysVal) {
+                const tm = new Date();
+                tm.setDate(tm.getDate() - daysVal);
+                const tmStr = tm.toISOString().split('T')[0];
+                uiBridge.tm = tmStr;
+            }
+            rootItem.requestData = uiBridge;
+            rootItem.subtitle = uiBridge.tm !== undefined && uiBridge.tm !== "" ?
+                `прихід з ${uiBridge.tm}` : "прихід за зміну"
+            selIntervalPopup.close();
+        }
+
         onOpened: {
             selIntervalTxt.text = '0'
             selIntervalTxt.forceActiveFocus();
@@ -989,13 +1004,25 @@ Item {
         dim: true
         closePolicy:  Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
+        // Обробка Enter, навіть якщо фокус перейшов з поля вводу на сам Popup
+        Keys.onReturnPressed: confirmSelection()
+        Keys.onEnterPressed: confirmSelection()
+
         background: Rectangle {
             color: "#ffffff"
             radius: 12
             border.color: "#e5e7eb"
             border.width: 1
             // Легка преміальна тінь
-            Rectangle { anchors.fill: parent; anchors.margins: -2; color: "transparent"; border.color: "#0a000000"; border.width: 2; radius: 14; z: -1 }
+            Rectangle {
+                anchors.fill: parent;
+                anchors.margins: -2;
+                color: "transparent";
+                border.color: "#0a000000";
+                border.width: 2;
+                radius: 14;
+                z: -1
+            }
         }
         ColumnLayout {
             anchors.fill: parent
@@ -1007,6 +1034,8 @@ Item {
                 Layout.fillWidth: true;
                 validator: IntValidator { bottom: 0 }
                 title: "За останні Х днів (0 за зміну):"
+                Keys.onReturnPressed: selIntervalPopup.confirmSelection()
+                Keys.onEnterPressed: selIntervalPopup.confirmSelection()
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -1026,20 +1055,7 @@ Item {
                     Layout.preferredHeight: 44
                     palette: enabled ? "blue" : ""
                     text: "Завантажити";
-                    onClicked: {
-                        const uiBridge = {mode: "dcmBased"}
-                        const daysVal = parseInt(selIntervalTxt.text.trim());
-                        if (!!daysVal) {
-                            const tm = new Date();
-                            tm.setDate(tm.getDate() - daysVal);
-                            const tmStr = tm.toISOString().split('T')[0];
-                            uiBridge.tm = tmStr;
-                        }
-                        rootItem.requestData = uiBridge;
-                        rootItem.subtitle = uiBridge.tm !== undefined && uiBridge.tm !== "" ?
-                            `прихід з ${uiBridge.tm}` : "прихід за зміну"
-                        selIntervalPopup.close();
-                    }
+                    onClicked: selIntervalPopup.confirmSelection()
                 }
             }
         }

@@ -264,7 +264,7 @@ ListModel {
 
     function addRefused(db,dcm/*, atcl, acnt*/) {
         if (!dcm) return false;
-        console.log(`ModelBind/addRefused 111`)
+        // console.log(`ModelBind/addRefused 111`)
 
         const dtype = String(dcm.dcmtype || "");
         const amntMoney = 0 - Number(dcm.amount || 0);

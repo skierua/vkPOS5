@@ -194,12 +194,7 @@ Item {
         id: newRowAction
         onTriggered: {
             root.crntAmnt = root.dfltAmnt
-            const total = bindModel ? bindModel.total() : null;
-            root.totalPmnt = total?.pmnt ?? 0;
-            root.totalEq = total?.eq ?? 0;
-            root.totalDsc = total?.dsc ?? 0;
-            root.totalBns = total?.bns ?? 0;
-            totalCurrencyView.model = JS.crnTotalList(root.dbDriver, bindModel)
+            calculateTotal();
             if (typeof fldMainInput !== "undefined") {
                 fldMainInput.text = '';
                 fldMainInput.forceActiveFocus();
@@ -251,7 +246,7 @@ Item {
     }
 
     function newDcm(atclid, amnt, forceEdit = true){
-        // console.log(`Bind.qml#he52 atclid=${atclid}  amnt=${amnt} acntno=${acntno} `)
+        // console.log(`Bind.qml#he52 atclid=${atclid}  amnt=${amnt}`)
         // const acntVal = !!acntno ? JS.getAcnt(dbDriver, acntno) : root.crntAcnt;
         const acntVal = root.crntAcnt;
         const uiBridge = {
@@ -280,7 +275,10 @@ Item {
             bindView.currentIndex = 0
             // bindView.autoFocusNewRow = true;
             bindView.forceActiveFocus()
-        } else bindView.currentIndex = -1;
+        } else {
+            bindView.currentIndex = -1;
+            calculateTotal();
+        }
 
     }
 
@@ -311,6 +309,15 @@ Item {
         root.crntClient = (!!clid ? JS.getClient(dbDriver, clid) : null);
         newRowAction.trigger();
         vkEvent("clientChanged", root.crntClient)
+    }
+
+    function calculateTotal(){
+        const total = bindModel ? bindModel.total() : null;
+        root.totalPmnt = total?.pmnt ?? 0;
+        root.totalEq = total?.eq ?? 0;
+        root.totalDsc = total?.dsc ?? 0;
+        root.totalBns = total?.bns ?? 0;
+        totalCurrencyView.model = JS.crnTotalList(root.dbDriver, bindModel)
     }
 
     Component {

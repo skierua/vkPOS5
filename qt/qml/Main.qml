@@ -83,8 +83,9 @@ ApplicationWindow {
 
     function setClientFromBind(cl){
         // dbg(JSON.stringify(compContainer.currentItem.crntClient), "s53tt")
-            btnClient.clName = cl?.name || null
-            btnClient.clBonus = cl?.bonusBalance || 0
+            btnClient.crntClient = cl || null
+            // btnClient.clName = cl?.name || null
+            // btnClient.clBonus = cl?.bonusBalance || 0
     }
     header: ToolBar {
         id: appToolBar
@@ -352,20 +353,21 @@ ApplicationWindow {
             // =========================================================================
             Rectangle {
                 id: btnClient
-
-                // Властивості даних, які прокидаються з QML
-                property var clName: null    //"Оберіть клієнта..."
-                property real clBonus: 0
+                property var crntClient: null    //"Оберіть клієнта..."
+                // onCrntClientChanged: console.log("Main.qml#333t", (btnClient.crntClient?.bonusBalance ?? 0), 0 - (btnClient.crntClient?.bonusBalance ?? 0),  JSON.stringify(btnClient.crntClient))
+                readonly property bool hasBonus: !!btnClient.crntClient && Math.abs(btnClient.crntClient?.bonusBalance ?? 0) > 0.01
+                // property var clName: null    //"Оберіть клієнта..."
+                // property real clBonus: 0
 
                 Layout.preferredWidth: clientRowLayout.implicitWidth
                 Layout.preferredHeight: 34
 
                 // Дизайн капсули
                 radius: 17 // половина висоти для ідеального заокруглення
-                color: clName ? "#F3F4F6" : "#EBF5FF" // М'який синій колір, якщо клієнта обрано
+                color: !!btnClient.crntClient ? "#F3F4F6" : "#EBF5FF" // М'який синій колір, якщо клієнта обрано
                 border {
                     width: 1
-                    color: clName ? "#D1D5DB" : "#BFDBFE"
+                    color: !!btnClient.crntClient ? "#D1D5DB" : "#BFDBFE"
                 }
 
                 RowLayout {
@@ -377,14 +379,14 @@ ApplicationWindow {
                     ToolButton {
                         Layout.preferredHeight: 32
                         flat: true
-                        text: btnClient.clName ? btnClient.clName : "Оберіть клієнта..."
+                        text: btnClient.crntClient ? btnClient.crntClient.name : "Оберіть клієнта..."
                         icon.source: "qrc:/icon/account.svg"
                         icon.width: 16
                         icon.height: 16
 
                         font {
                             pixelSize: 12
-                            bold: btnClient.clName
+                            bold: !!btnClient.crntClient
                         }
 
                         onClicked: {
@@ -398,7 +400,7 @@ ApplicationWindow {
                     Rectangle {
                         Layout.preferredWidth: 1
                         Layout.preferredHeight: 16
-                        color: btnClient.clName ? "#93C5FD" : "#D1D5DB"
+                        color: !!btnClient.crntClient ? "#93C5FD" : "#D1D5DB"
                     }
 
                     Label {
@@ -408,8 +410,8 @@ ApplicationWindow {
                         Layout.leftMargin: 4
                         Layout.rightMargin: 4
 
-                        text: btnClient.clBonus ? btnClient.clBonus + " 🪙" : "" // 🪙Додано емодзі монети
-                        color: btnClient.clName ? "#1E429F" : "#6B7280"
+                        text: btnClient.hasBonus ? (0 - (btnClient.crntClient?.bonusBalance ?? 0)).toFixed(0) + " 🪙" : "" // 🪙Додано емодзі монети
+                        color: (btnClient.crntClient?.bonusBalance ?? 0) < 0 ? "#1E429F" : "#B22222"   //"#1E429F" : "#6B7280"
                         font {
                             pixelSize: 12
                             bold: true
@@ -417,10 +419,24 @@ ApplicationWindow {
 
                         MouseArea {
                             anchors.fill: parent
-                            onDoubleClicked:
-                                compContainer.currentItem.newDcm("",
-                              compContainer.currentItem?.crntClient.bonusAcnt ?? "",
-                              0 - compContainer.currentItem?.crntClient.bonusTotal ?? 0)
+                            onDoubleClicked:{
+                                if(!btnClient.hasBonus) {
+                                    logView.info("Nothing to do")
+                                    return;
+                                }
+                                const uiBridge = {
+                                    bind: compContainer.currentItem,
+                                    client: btnClient.crntClient,
+                                    warn: (str) => logView.warn(str),
+                                    error: (str) => logView.error(str),
+                                }
+                                JS.handleBonusEvent(Db, uiBridge)
+                                // const bind = compContainer.currentItem;
+                                // const bonusAmnt = Math.round(-100 * (btnClient.crntClient?.bonusBalance ?? 0)) / 100;
+                                // console.log("Main.qml#7eu", (btnClient.crntClient?.bonusBalance ?? 0), 0 - (btnClient.crntClient?.bonusBalance ?? 0),  JSON.stringify(btnClient.crntClient))
+                                // bind.newDcm("",  bonusAmnt);
+                              // 0 - compContainer.currentItem?.crntClient.bonusBalance ?? 0);
+                            }
                         }
                     }
 
@@ -435,7 +451,7 @@ ApplicationWindow {
                         icon.height: 10
 
                         // Показуємо хрестик тільки якщо якийсь клієнт реально обраний
-                        visible: btnClient.clName
+                        visible: !!btnClient.crntClient
 
                         onClicked: {
                             if (compContainer.currentItem) {
@@ -1551,8 +1567,8 @@ ApplicationWindow {
                 // dbg("currentIndex=" + currentIndex
                 //             ,"63gb")
             }
-
         }
+
         PageIndicator {
             id: indicator
             visible: compContainer.count > 1
