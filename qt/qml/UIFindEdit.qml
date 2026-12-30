@@ -21,12 +21,14 @@ FocusScope {
         // spacing: 6
         ToolButton {
             id: btnFindToggle
-            width: 32; height: 32;
+            width: rootItem.expanded ? 0 : 32; height: 32;
+            visible: !rootItem.expanded
             // Layout.preferredWidth: 32
             // Layout.preferredHeight: 32
             icon.source: "qrc:/icon/find.svg"
             onClicked: {
-                rootItem.expanded = !rootItem.expanded
+                editor.visible = !editor.visible
+                // rootItem.expanded = !rootItem.expanded
             }
             // hovered: true
             ToolTip{ visible: parent.hovered; delay: 800; timeout: 4000; text: qsTr("Фільтр"); }
@@ -42,7 +44,9 @@ FocusScope {
             bottomPadding: 0
             selectByMouse: true
             visible: rootItem.expanded
-            placeholderText: rootItem.placeholderText
+            placeholderText: rootItem.expanded
+                            ? (!rootItem.placeholderText ? "🔍 Фільтрувати..." : rootItem.placeholderText)
+                            : ""
             // background: null
             background: Rectangle {
                 radius: height/5    //6

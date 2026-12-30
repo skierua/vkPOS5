@@ -39,7 +39,7 @@ function tranBind(db, jbind) {
         }
     }
     if (hasBonus && jbind.clnt !== "") {
-        const bonusAcntNo = LibAcnt.createClientBonusAcntNo(clnt);
+        const bonusAcntNo = LibAcnt.createClientBonusAcntNo(jbind.clnt);
         // const bonusAcntNo = Config.getClntBonusAcntNo(clnt);
 
         const selectBonusSql = `SELECT acntno, client, mask FROM acntbal WHERE acntno = ? AND client = ? ;`;

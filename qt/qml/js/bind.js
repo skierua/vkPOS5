@@ -1,8 +1,10 @@
 .import "libREST.js" as REST
 .import "CashDesk.js" as TAX
+.import "common.js" as COMM
 .import "v147/sqlAcnt.js" as LibAcnt
 .import "v147/sqlClient.js" as LibClient
 .import "v147/sqlBind.js" as LibBind
+.import "v147/sqlBalance.js" as LibBal
 .import "v147/sqlItem.js" as LibItem
 .import "v147/sqlPrice.js" as LibPrice
 .import "v147/sqlShift.js" as LibShift
@@ -266,14 +268,26 @@ function handleTranAction(db, prn, model, ui) {
 
 
 function getClient(db, clid){
-    let cl = clid ?  LibClient.client(db, clid)
+    const cl = clid ?  LibClient.client(db, clid)
                  : null;
     if (cl && cl.id && cl.id !== ""){
         const bonusAcnt = LibAcnt.createClientBonusAcntNo(cl.id);
-        const bonus = LibAcnt.acntItemBalance(db, bonusAcnt )
+        // const bonus = LibAcnt.acntItemBalance(db, bonusAcnt )
         cl.bonusAcnt = bonusAcnt;
-        cl.bonusBalance = bonus?.total ?? 0.0;
+        // cl.bonusBalance = bonus?.total ?? 0.0;
+        const vsql = LibBal.SQL_AMNT_STMT;
+        const cond = ["acntno = ? "];
+        const params = [bonusAcnt];
+        cond.push("(item IS NULL OR item = ? )");
+        params.push("");
+        const condStr = COMM.buildWhereClause(cond);
+        const resp = db.dbSelectRows(`${vsql} ${condStr}`, params);
+        // if (!!resp && resp.length){
 
+        // }
+        cl.bonusBalance = resp[0]?.total ?? 0.0;
+        // console.log("bind.js#88qu", `${vsql} ${condStr}`, JSON.stringify(params));
+        // console.log("bind.js#88qu", JSON.stringify(resp));
     }
 
     return cl || null;

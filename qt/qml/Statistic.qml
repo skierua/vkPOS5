@@ -738,6 +738,97 @@ Item {
         id: selIntervalPopup
         focus: true
 
+        function confirmSelection() {
+            const parsed = parseInt(selIntervalTxt.text.trim()) || 1;
+            root.periodMode = Math.min(12, Math.max(1, parsed));
+            loadData();
+            selIntervalPopup.close();
+        }
+
+        onOpened: {
+            selIntervalTxt.text = '1';
+            selIntervalTxt.forceActiveFocus();
+            if (typeof selIntervalTxt.selectAll === "function") {
+                selIntervalTxt.selectAll();
+            }
+        }
+
+        width: 380
+        height: 240
+        x: (parent.width - width) / 2
+        y: (parent.height - height) / 2
+
+        modal: true
+        dim: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        // Обробка Enter, навіть якщо фокус перейшов з поля вводу на сам Popup
+        Keys.onReturnPressed: confirmSelection()
+        Keys.onEnterPressed: confirmSelection()
+
+        background: Rectangle {
+            color: "#ffffff"
+            radius: 12
+            border.color: "#e5e7eb"
+            border.width: 1
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -2
+                color: "transparent"
+                border.color: "#0a000000"
+                border.width: 2
+                radius: 14
+                z: -1
+            }
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 20
+            spacing: 14
+
+            Label { text: "Фільтр даних"; font.pixelSize: 24 }
+
+            UITextField {
+                id: selIntervalTxt
+                Layout.fillWidth: true
+                validator: IntValidator { bottom: 1; top: 12 }
+                title: "За попередні Х місяців (1 за поточний):"
+
+                // Перехоплюємо натискання обох клавіш Enter безпосередньо в полі вводу
+                Keys.onReturnPressed: selIntervalPopup.confirmSelection()
+                Keys.onEnterPressed: selIntervalPopup.confirmSelection()
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Layout.preferredHeight: 40
+
+                UIBtn {
+                    id: selIntervalCancelBtn
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    text: "Скасувати"
+                    onClicked: selIntervalPopup.close()
+                }
+
+                UIBtn {
+                    id: selIntervalConfirmBtn
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    palette: enabled ? "blue" : ""
+                    text: "Завантажити"
+                    onClicked: selIntervalPopup.confirmSelection()
+                }
+            }
+        }
+    }
+
+/*    Popup {
+        id: old_selIntervalPopup
+        focus: true
+
         onOpened: {
             selIntervalTxt.text = '1'
             selIntervalTxt.forceActiveFocus();
@@ -797,17 +888,6 @@ Item {
                     palette: enabled ? "blue" : ""
                     text: "Завантажити";
                     onClicked: {
-                        // const uiBridge = {mode: "dcmBased"}
-                        // const daysVal = parseInt(selIntervalTxt.text.trim());
-                        // if (!!daysVal) {
-                        //     const tm = new Date();
-                        //     tm.setDate(tm.getDate() - daysVal);
-                        //     const tmStr = tm.toISOString().split('T')[0];
-                        //     uiBridge.tm = tmStr;
-                        // }
-                        // rootItem.requestData = uiBridge;
-                        // rootItem.subtitle = uiBridge.tm !== undefined && uiBridge.tm !== "" ?
-                        //     `прихід з ${uiBridge.tm}` : "прихід за зміну"
                         root.periodMode = Math.min(12,Math.max(1, parseInt(selIntervalTxt.text)));
                         loadData();
                         selIntervalPopup.close();
@@ -815,6 +895,6 @@ Item {
                 }
             }
         }
-    }
+    } */
 
 }
